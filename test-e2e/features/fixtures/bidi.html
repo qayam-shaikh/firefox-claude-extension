@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>bidi fixture</title>
+<style>
+  body { font: 14px sans-serif; margin: 10px; }
+  #hov { width: 120px; height: 30px; background: #ddd; }
+  #hov:hover { background: #0f0; }
+  #track { position: relative; width: 300px; height: 20px; background: #eee; }
+  #knob { position: absolute; left: 0; width: 20px; height: 20px; background: #333; }
+  #end { position: absolute; left: 240px; width: 40px; height: 20px; }
+  #card, #zone { display: inline-block; width: 100px; height: 40px; border: 1px solid #000; }
+  #under { width: 100px; height: 30px; }
+  #cover { position: absolute; width: 110px; height: 34px; margin-top: -32px; background: rgba(255,0,0,.3); }
+</style>
+<button id="btn">Press</button>
+<a id="link" href="bidi2.html">Next page</a>
+<form id="form" action="javascript:void 0"><input id="text" type="text"><button>Go</button></form>
+<textarea id="area"></textarea>
+<div id="rich" contenteditable="true">start</div>
+<div id="hov">hover me</div>
+<div id="track"><div id="knob"></div><div id="end"></div></div>
+<div><div id="card" draggable="true">card</div> <div id="zone">drop here</div></div>
+<div><button id="under">under</button><div id="cover"></div></div>
+<div style="height: 3000px"></div>
+<script>
+  window.log = [];
+  const note = (e, extra) => log.push({ type: e.type, id: e.target.id || "", trusted: e.isTrusted, key: e.key, data: extra });
+  for (const t of ["click", "keydown", "submit", "mouseover", "wheel"]) addEventListener(t, (e) => note(e), true);
+  const knob = document.getElementById("knob");
+  let held = false;
+  knob.addEventListener("pointerdown", (e) => { held = true; note(e); });
+  addEventListener("pointermove", (e) => { if (held) knob.style.left = Math.max(0, Math.min(280, e.clientX - 20)) + "px"; });
+  addEventListener("pointerup", (e) => { if (held) { held = false; note(e, knob.style.left); } });
+  const card = document.getElementById("card"), zone = document.getElementById("zone");
+  card.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", "payload"); note(e); });
+  card.addEventListener("dragend", (e) => note(e));
+  zone.addEventListener("dragover", (e) => e.preventDefault());
+  zone.addEventListener("drop", (e) => { e.preventDefault(); note(e, e.dataTransfer.getData("text/plain")); });
+</script>
