@@ -97,6 +97,8 @@ browser.windows.getLastFocused().then((w) => {
 // ---- helpers ----
 async function resolveTabId(params) {
   if (params.tabId !== undefined && params.tabId !== null) return params.tabId;
+  const shared = await claudeTabs.defaultTabId(); // features/tabgroup.js
+  if (shared !== null) return shared;
   let tabs = await browser.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tabs.length) tabs = await browser.tabs.query({ active: true });
   if (!tabs.length) throw new Error("No active tab found. Open a tab first.");
@@ -173,10 +175,10 @@ async function page(params, cmd, extraFiles = []) {
 const methods = {
   async list_tabs() {
     const tabs = await browser.tabs.query({});
-    return tabs.map((t) => ({ tabId: t.id, windowId: t.windowId, url: t.url, title: t.title, active: t.active }));
+    return claudeTabs.listTabs(tabs);
   },
   async new_tab({ url }) {
-    const t = await browser.tabs.create(url ? { url } : {});
+    const t = await claudeTabs.createTab(url ? { url } : {});
     return { tabId: t.id };
   },
   async close_tab({ tabId }) {
