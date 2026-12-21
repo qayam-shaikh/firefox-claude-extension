@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Forms fixture</title>
+<body>
+<h1>Forms fixture</h1>
+<form id="all" action="forms-done.html">
+  <label><input type="checkbox" id="cb" name="cb"> Checkbox</label>
+  <label><input type="checkbox" id="ind"> Indeterminate</label>
+  <div id="aria-cb" role="checkbox" aria-checked="false" tabindex="0">ARIA checkbox</div>
+  <div id="aria-sw" role="switch" aria-checked="true" tabindex="0">ARIA switch</div>
+  <div id="aria-dead" role="switch" aria-checked="false" tabindex="0">Dead switch</div>
+  <fieldset>
+    <label><input type="radio" name="size" value="s" id="r-s"> Small</label>
+    <label><input type="radio" name="size" value="m" id="r-m"> Medium</label>
+    <label><input type="radio" name="size" value="l" id="r-l"> Large</label>
+  </fieldset>
+  <div id="rg" role="radiogroup"><div role="radio" aria-checked="false">Red</div><div role="radio" aria-checked="false">Blue</div></div>
+  <select id="sel" name="sel"><option value="">Pick</option><option value="a">Apple</option><option value="b">Banana</option><option value="c" disabled>Cherry</option></select>
+  <select id="multi" name="multi" multiple><option value="1">One</option><option value="2" selected>Two</option><option value="3">Three</option></select>
+  <input id="text" name="text"> <input id="email" type="email" name="email"> <input id="pw" type="password" name="pw">
+  <input id="short" maxlength="3">
+  <textarea id="ta" name="ta"></textarea>
+  <input id="num" type="number" min="0" max="100" step="5">
+  <input id="range" type="range" min="0" max="10" step="2">
+  <input id="date" type="date" min="2020-01-01"> <input id="time" type="time"> <input id="month" type="month">
+  <input id="week" type="week"> <input id="dt" type="datetime-local"> <input id="color" type="color">
+  <div id="ce" contenteditable="true" style="border:1px solid">old text</div>
+  <input id="dis" disabled> <input id="ro" readonly value="fixed">
+  <input id="file" type="file"> <button type="button" id="btn">Button</button>
+</form>
+
+<form id="controlled-form">
+  <input id="controlled" value="">
+  <label><input type="checkbox" id="ctl-cb"> Controlled checkbox</label>
+  <input id="locked" value="locked">
+  <input id="phone">
+  <select id="ctl-sel"><option value="x">X</option><option value="y">Y</option></select>
+</form>
+
+<form id="req" action="forms-done.html">
+  <input id="first" name="first">
+  <input id="need" name="need" required>
+  <button>Send</button>
+</form>
+
+<form id="spa">
+  <input id="spa-name" name="who" required>
+</form>
+<p id="log"></p>
+<input id="orphan">
+
+<script>
+  window.events = [];
+  for (const t of ["input", "change", "click"]) document.addEventListener(t, (e) => events.push(t + ":" + e.target.id), true);
+  ind.indeterminate = true;
+  for (const el of [document.getElementById("aria-cb"), document.getElementById("aria-sw")]) {
+    el.onclick = () => el.setAttribute("aria-checked", String(el.getAttribute("aria-checked") !== "true"));
+  }
+  for (const r of rg.children) r.onclick = () => { for (const o of rg.children) o.setAttribute("aria-checked", String(o === r)); };
+
+  // Imitates React: the element's own value/checked property is wrapped to remember what the
+  // "framework" last saw. An input event only counts if the DOM value differs from that; anything
+  // else is put back after the next render.
+  function fakeReact(el, prop, type) {
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, prop);
+    let tracked = String(native.get.call(el));
+    let state = native.get.call(el);
+    Object.defineProperty(el, prop, {
+      configurable: true,
+      get() { return native.get.call(this); },
+      set(v) { tracked = String(v); native.set.call(this, v); },
+    });
+    el.addEventListener(type, () => {
+      const now = native.get.call(el);
+      if (String(now) !== tracked) { tracked = String(now); state = now; el.dataset.state = String(now); }
+    });
+    const render = () => { if (native.get.call(el) !== state) el[prop] = state; };
+    for (const t of ["input", "change", "click"]) el.addEventListener(t, () => setTimeout(render, 0));
+    setInterval(render, 20);
+  }
+  fakeReact(document.getElementById("controlled"), "value", "input");
+  fakeReact(document.getElementById("ctl-cb"), "checked", "click");
+
+  const locked = document.getElementById("locked");
+  locked.oninput = () => { locked.value = "locked"; };
+  const phone = document.getElementById("phone");
+  phone.oninput = () => { phone.value = phone.value.replace(/^(\d{3})(\d{4})$/, "$1-$2"); };
+  spa.onsubmit = (e) => { e.preventDefault(); log.textContent = "SPA " + document.getElementById("spa-name").value; };
+</script>
