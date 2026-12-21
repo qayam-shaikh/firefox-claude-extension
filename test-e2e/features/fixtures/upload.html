@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Upload fixture</title>
+<form>
+  <p><input type="file" id="visible"></p>
+  <p><label id="lbl" for="hidden">Choose a photo</label> <input type="file" id="hidden" accept="image/*" style="display:none"></p>
+  <p><label id="wrap"><span id="wraptext">Attach CV</span> <input type="file" id="wrapped" accept=".pdf" hidden></label></p>
+  <p><input type="file" id="multi" multiple></p>
+  <p><input type="file" id="clearing"></p>
+  <div id="two"><input type="file"><input type="file"></div>
+</form>
+<div id="drop" style="width:200px;height:80px;border:2px dashed">Drop files here</div>
+<div id="nodrop">Just text</div>
+<pre id="log">{}</pre>
+<script>
+  // Everything here is page code: it reads the files the way a real site would.
+  const results = {};
+  async function sha(file) {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function record(key, files, events) {
+    const list = [];
+    try {
+      for (const f of files) {
+        if (!(f instanceof File)) throw new Error('not a page File');
+        list.push({ name: f.name, type: f.type, size: f.size, sha: await sha(f) });
+      }
+      results[key] = { events, files: list };
+    } catch (e) {
+      results[key] = { error: String(e) };
+    }
+    document.getElementById('log').textContent = JSON.stringify(results);
+  }
+  const events = {};
+  for (const input of document.querySelectorAll('input[id]')) {
+    events[input.id] = [];
+    input.addEventListener('input', () => events[input.id].push('input'));
+    input.addEventListener('change', () => {
+      events[input.id].push('change');
+      record(input.id, Array.from(input.files), events[input.id]);
+      if (input.id === 'clearing') input.value = '';
+    });
+  }
+  const drop = document.getElementById('drop');
+  const seen = [];
+  for (const type of ['dragenter', 'dragover', 'drop']) {
+    drop.addEventListener(type, (e) => {
+      e.preventDefault();
+      seen.push(type);
+      if (type === 'drop') record('drop', Array.from(e.dataTransfer.files), seen);
+    });
+  }
+</script>
