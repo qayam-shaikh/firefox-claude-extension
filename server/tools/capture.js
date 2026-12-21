@@ -1,5 +1,7 @@
 // Screenshots. Coordinates: at scale 1 one image pixel is one CSS pixel, whatever the
 // screen's pixel ratio or the page zoom, and the text next to the image says how to map back.
+import { access, mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { ref, selector, tabId } from '../schemas.js';
 
 export const MAX_SIDE = 7900;
@@ -79,8 +81,25 @@ export function mapping(scale, dx = 0, dy = 0) {
   return `${divide ? `zoom ${num(scale)}x` : '1 px = 1 CSS px'}: ${steps} to get click coordinates`;
 }
 
+/** Refuse a bad saveTo before taking the shot. */
+export async function checkSavePath(file) {
+  if (!path.isAbsolute(file)) throw new Error('saveTo must be an absolute path, e.g. /home/me/Pictures/page.png.');
+  if (!/\.png$/i.test(file)) throw new Error('saveTo must end in .png.');
+  const taken = await access(file).then(() => true, (e) => e.code !== 'ENOENT');
+  if (taken) throw new Error(`${file} already exists. Choose another path.`);
+}
+
+/** Write the image to a new file (never overwrites). Returns the path used. */
+export async function saveShot(file, { data, format }) {
+  const target = format === 'jpeg' ? file.replace(/\.png$/i, '.jpg') : file;
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, Buffer.from(data, 'base64'), { flag: 'wx' });
+  return target;
+}
+
 async function screenshot(call, args) {
-  const { fullPage, region, ref: elRef, selector: sel } = args;
+  const { fullPage, region, ref: elRef, selector: sel, saveTo } = args;
+  if (saveTo !== undefined) await checkSavePath(saveTo);
   const modes = [fullPage && 'fullPage', region && 'region', (elRef || sel) && 'ref/selector'].filter(Boolean);
   if (modes.length > 1) throw new Error(`Use only one of ${modes.join(', ')}.`);
   const wanted = args.scale ?? 1;
@@ -131,6 +150,7 @@ async function screenshot(call, args) {
 
   if (shot.scale < wanted - 1e-6) notes.push(`Scale reduced from ${num(wanted)} to ${num(shot.scale)} to stay within the image limits (${MAX_SIDE} px, 4 MB).`);
   if (shot.format === 'jpeg') notes.push('Sent as JPEG because the PNG was over 4 MB.');
+  if (saveTo !== undefined) notes.push(`Saved to ${await saveShot(saveTo, shot)}`);
 
   return {
     content: [
@@ -149,5 +169,6 @@ export default function register({ tool, call, z }) {
     ref,
     selector,
     scale: z.number().min(0.1).max(4).optional().describe('Image px per CSS px, default 1. Use 2-4 to read small details.'),
+    saveTo: z.string().optional().describe('Also save it as this new file (absolute path ending in .png), e.g. to upload it with firefox_upload_file.'),
   }, (args) => screenshot(call, args));
 }

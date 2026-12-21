@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import register, { MAX_DATA, MAX_SIDE, captureFit, fitScale, fullPageRect, mapping, pageRect, pngSize } from '../tools/capture.js';
+import register, { MAX_DATA, MAX_SIDE, captureFit, checkSavePath, fitScale, fullPageRect, mapping, pageRect, pngSize, saveShot } from '../tools/capture.js';
 import registerWindow, { resizeNote } from '../tools/window.js';
 import { z } from 'zod';
 
@@ -119,4 +122,19 @@ test('resize_window: size with a non-normal state is refused', async () => {
   const { tools } = load(registerWindow, {});
   await assert.rejects(tools.resize_window.handler({ width: 800, state: 'maximized' }), /not both/);
   await assert.rejects(tools.resize_window.handler({}), /Pass width/);
+});
+
+test('saveTo: checked first, never overwrites, honest about JPEG', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fc-shot-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await assert.rejects(checkSavePath('pics/a.png'), /absolute/);
+  await assert.rejects(checkSavePath(path.join(dir, 'a.gif')), /\.png/);
+  const data = Buffer.from('image').toString('base64');
+  const file = path.join(dir, 'new', 'a.png');
+  await checkSavePath(file);
+  assert.equal(await saveShot(file, { data, format: 'png' }), file);
+  assert.equal(await readFile(file, 'utf8'), 'image');
+  await assert.rejects(checkSavePath(file), /already exists/);
+  await assert.rejects(saveShot(file, { data, format: 'png' }), /EEXIST/);
+  assert.equal(await saveShot(path.join(dir, 'b.png'), { data, format: 'jpeg' }), path.join(dir, 'b.jpg'));
 });

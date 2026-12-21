@@ -78,8 +78,11 @@ try {
 
   await check('confirm during a click is dismissed and recorded', async () => {
     const t = Date.now();
-    await click('#ask');
+    const r = await click('#ask');
     assert.ok(Date.now() - t < 5000, 'click hung');
+    assert.deepEqual(r.popups?.map((d) => [d.type, d.message, d.answer]), [['confirm', 'Delete account?', false]], JSON.stringify(r));
+    assert.match(r.popupsNote, /firefox_dialog_answer/);
+    assert.equal((await click('#out')).popups, undefined, 'mentioned twice');
     assert.deepEqual(await state(), ['false', null]);
     const last = (await dialogs()).at(-1);
     assert.deepEqual([last.type, last.message, last.answer], ['confirm', 'Delete account?', false]);
@@ -110,6 +113,23 @@ try {
     await sleep(8500); // no page method in between, or the tab would count as active
     assert.deepEqual(await state(), ['true', '1']);
     assert.equal((await dialogs()).length, before);
+  });
+
+  await check('a page that asks until it hears "yes" gets the real dialog, not an endless loop', async () => {
+    await tool('navigate', { tabId, url: `${BASE}/console.html` });
+    assert.equal(await run('let n = 0; while (!confirm("Agree?") && n < 5000) n++; n'), 20);
+    assert.equal((await state())[1], '1'); // the 21st was the browser's own (the stand-in says yes)
+    await sleep(2100);
+  });
+
+  await check('looking at a tab leaves its dialogs to the user', async () => {
+    await run('setTimeout(() => { document.getElementById("out").textContent = String(confirm("mine?")); }, 7000); 0');
+    await sleep(5500); // Claude's last action is over
+    await tool('get_text', { tabId });
+    await tool('screenshot', { tabId });
+    await sleep(2500);
+    assert.equal((await tool('get_text', { tabId })).text.includes('true'), true, 'answered automatically');
+    assert.ok(!(await dialogs()).some((d) => d.message === 'mine?'));
   });
 
   await check('strict CSP page: hooks work, confirm on load is dismissed', async () => {
