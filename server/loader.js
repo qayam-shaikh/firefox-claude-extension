@@ -5,9 +5,24 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
-export async function loadTools({ dir, mcp, call, log, realInput }) {
+export async function loadTools({ dir, mcp, call, log, realInput, onEvent = () => {} }) {
   const before = [];
   const after = [];
+  const extras = [];
+
+  // The reply Claude sees: the result, plus whatever addToResult functions have to say.
+  async function toReply(name, result) {
+    const extra = {};
+    for (const fn of extras) {
+      try { Object.assign(extra, await fn(name)); }
+      catch (e) { log(`addToResult failed (${name}):`, e?.message ?? String(e)); }
+    }
+    const text = (value) => ({ type: 'text', text: JSON.stringify(value) });
+    const any = Object.keys(extra).length > 0;
+    if (Array.isArray(result?.content)) return any ? { ...result, content: [...result.content, text(extra)] } : result;
+    if (Array.isArray(result)) return { content: any ? [text(result), text(extra)] : [text(result)] };
+    return { content: [text({ ...result, ...extra })] };
+  }
 
   function tool(name, description, shape, handler = (args) => call(name, args)) {
     mcp.registerTool(`firefox_${name}`, { description, inputSchema: shape }, async (args) => {
@@ -17,7 +32,7 @@ export async function loadTools({ dir, mcp, call, log, realInput }) {
       try {
         for (const fn of before) await fn(name, args);
         result = await handler(args);
-        reply = Array.isArray(result?.content) ? result : { content: [{ type: 'text', text: JSON.stringify(result ?? {}) }] };
+        reply = await toReply(name, result);
       } catch (e) {
         error = e;
         reply = { isError: true, content: [{ type: 'text', text: e?.message ?? String(e) }] };
@@ -34,6 +49,8 @@ export async function loadTools({ dir, mcp, call, log, realInput }) {
     tool, call, log, z, realInput, state: {},
     beforeTool: (fn) => { before.push(fn); },
     afterTool: (fn) => { after.push(fn); },
+    addToResult: (fn) => { extras.push(fn); }, // fn(name) -> fields to add to that tool's result
+    onEvent, // onEvent(event, fn): something the extension reports by itself
   };
 
   for (const file of readdirSync(dir).sort()) {

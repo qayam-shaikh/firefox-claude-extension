@@ -32,12 +32,17 @@
 
   // ---- pure helpers ----
 
-  // Sites are identified by URL.host: exact, scheme independent, non-default port
-  // included, international names in their ASCII (punycode) form, user@ ignored.
+  // www.example.com belongs to whoever owns example.com. Asking twice for one site
+  // would only teach people to click yes without reading.
+  const siteOf = (host) => (/^www\.[^.]+\.[^.]/.test(host) ? host.slice(4) : host);
+
+  // Sites are identified by URL.host without a leading "www.": otherwise exact, scheme
+  // independent, non-default port included, international names in their ASCII
+  // (punycode) form, user@ ignored. exactHost is the host as it is.
   function classify(url) {
     let u;
     try { u = new URL(url); } catch (e) { return { kind: "invalid" }; }
-    if (u.protocol === "http:" || u.protocol === "https:") return { kind: "site", host: u.host, href: u.href, origin: u.origin };
+    if (u.protocol === "http:" || u.protocol === "https:") return { kind: "site", host: siteOf(u.host), exactHost: u.host, href: u.href, origin: u.origin };
     if (u.protocol === "about:") return { kind: BLANK_PAGES.has(u.pathname) ? "blank" : "privileged", href: u.href };
     if (["moz-extension:", "resource:", "chrome:"].includes(u.protocol)) return { kind: "privileged" };
     return { kind: "refused", scheme: u.protocol };
@@ -205,7 +210,7 @@
     }
     if (at.kind === "site") {
       // content.js refuses if the tab has moved to another host by the time it runs.
-      if (s.asking) params.claudeHost = at.host;
+      if (s.asking) params.claudeHost = at.exactHost;
       return need(at.host, tabId);
     }
     if (NO_CONTENT.has(method) || !s.asking) return clear();
@@ -238,7 +243,7 @@
       if (at.kind !== "site") {
         throw new Error("The keyboard can't be used while a Firefox settings, add-ons or other internal page is open. Switch to a web page with firefox_activate_tab.");
       }
-      if (s.asking && id === tabId) params.claudeHost = at.host;
+      if (s.asking && id === tabId) params.claudeHost = at.exactHost;
       result = result || need(at.host, id);
     }
     return result;
@@ -307,6 +312,7 @@
       const fn = methods[name];
       methods[name] = async (params) => afterwards(name, params, await fn(params));
     }
+    siteGateReady = true; // background.js refuses every call before this
   });
 
   // ---- leaving a site ends "allow once" ----
@@ -394,6 +400,15 @@
   });
 
   addBeforeHook(gate);
+
+  // For feature scripts that send page text without being asked for it.
+  globalThis.claudeSites = {
+    async readable(url, tabId) {
+      const s = await settings();
+      const at = classify(url);
+      return !s.asking || (at.kind === "site" && isAllowed(s, at.host, tabId));
+    },
+  };
 
   registerMethods({
     async site_permissions() {

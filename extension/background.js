@@ -1,7 +1,7 @@
 "use strict";
 // Persistent background page: holds the WebSocket to the local MCP server.
 // Core only. Feature scripts (features/*.js, loaded after this one) use these globals:
-// registerMethods, addBeforeHook, page, resolveTabId, getTab, waitComplete.
+// registerMethods, addBeforeHook, sendEvent, page, resolveTabId, getTab, waitComplete.
 
 const DEFAULT_PORT = CONFIG.port;
 const RECONNECT_MS = 2000;
@@ -47,6 +47,10 @@ function reconnectNow(newPort) {
   connect();
 }
 
+// Set by features/permissions.js once every method is behind the permission check.
+// Until then, or if that script fails to load, every call is refused.
+let siteGateReady = false;
+
 async function onMessage(sock, raw) {
   let msg;
   try { msg = JSON.parse(raw); } catch (e) { return; }
@@ -54,6 +58,7 @@ async function onMessage(sock, raw) {
   if (msg.type !== "call") return;
   let reply;
   try {
+    if (!siteGateReady) throw new Error("The extension's permission check isn't loaded, so nothing is allowed. Try again in a moment. If it keeps failing, the user should reload the extension in about:debugging.");
     const fn = methods[msg.method];
     if (!fn) throw new Error("Unknown method '" + msg.method + "'");
     const params = msg.params || {};
@@ -67,6 +72,11 @@ async function onMessage(sock, raw) {
 }
 
 // ---- extension points for feature scripts ----
+// Tell the server about something that happened between or during calls.
+function sendEvent(event, data) {
+  if (connected()) ws.send(JSON.stringify({ type: "event", event, data }));
+}
+
 const beforeHooks = [];
 
 // Run fn(method, params) before every method, in registration order; throwing refuses the call.

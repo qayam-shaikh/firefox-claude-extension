@@ -18,6 +18,14 @@ const log = (...a) => console.error('[firefox-claude]', ...a);
 let socket = null;
 let bridgeInUse = false;
 const pending = new Map();
+const eventHandlers = []; // { event, fn }
+
+function emit(event, data) {
+  for (const h of eventHandlers) {
+    if (h.event !== event) continue;
+    try { h.fn(data); } catch (e) { log(`event handler failed (${event}):`, e?.message ?? String(e)); }
+  }
+}
 
 function failPending(reason) {
   for (const [id, p] of pending) { clearTimeout(p.timer); p.reject(new Error(reason)); pending.delete(id); }
@@ -52,7 +60,7 @@ function startBridge() {
         pending.delete(msg.id);
         clearTimeout(p.timer);
         if (msg.ok) p.resolve(msg.data); else p.reject(new Error(msg.error || 'Unknown extension error'));
-      }
+      } else if (msg.type === 'event') emit(msg.event, msg.data);
     });
     ws.on('close', () => { if (socket === ws) { socket = null; failPending('Extension disconnected'); log('extension disconnected'); } });
     ws.on('error', (e) => log('socket error:', e.message));
@@ -82,6 +90,7 @@ await loadTools({
   dir: fileURLToPath(new URL('./tools', import.meta.url)),
   mcp, call, log,
   realInput: createRealInput({ call, log }),
+  onEvent: (event, fn) => { eventHandlers.push({ event, fn }); },
 });
 
 startBridge();

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { z } from 'zod';
 
 const src = (name) => fs.readFileSync(new URL(`../../extension/features/${name}`, import.meta.url), 'utf8');
 
@@ -155,4 +156,88 @@ test('console_logs merges frames and filters', async () => {
   assert.deepEqual(Array.from((await methods.console_logs({ level: 'log', limit: 1 })).entries, (e) => e.text), ['framed']);
   assert.deepEqual(Array.from((await methods.console_logs({ pattern: 'wo' })).entries, (e) => e.text), ['two']);
   await assert.rejects(methods.console_logs({ level: 'loud' }), /level must be/);
+});
+
+test('a page that asks until it hears "yes" gets the real dialog in the end', () => {
+  const h = loadHooks();
+  h.message({ claudeHooks: 'active', ms: 1e6 });
+  let refused = 0;
+  while (!h.page.confirm('Agree?')) assert.ok(++refused < 1000, 'endless loop');
+  assert.equal(refused, 20);
+  assert.equal(h.native.length, 1);
+  h.advance(2001);
+  assert.equal(h.page.confirm('Later?'), false); // automatic again
+});
+
+// dialogs.js with a fake browser. `allowed`: whether the user allowed the site.
+function loadDialogs({ allowed = true } = {}) {
+  const events = [];
+  let hook;
+  let onMessage;
+  const on = () => ({ addListener() {}, removeListener() {} });
+  vm.runInNewContext(src('dialogs.js'), {
+    URL, setTimeout, clearTimeout,
+    browser: {
+      tabs: { onUpdated: on(), onRemoved: on(), sendMessage: async () => {} },
+      webRequest: { onBeforeRequest: on() },
+      runtime: { onMessage: { addListener: (f) => { onMessage = f; } } },
+    },
+    resolveTabId: async (p) => p.tabId ?? 1,
+    getTab: async () => ({ url: 'https://a.test/' }),
+    addBeforeHook: (f) => { hook = f; },
+    registerMethods() {},
+    sendEvent: (event, data) => events.push({ event, ...data }),
+    claudeSites: { readable: async () => allowed },
+  });
+  const sender = { tab: { id: 1, url: 'https://a.test/' } };
+  return { events, before: (method, params = {}) => hook(method, params), send: (msg) => onMessage(msg, sender) };
+}
+
+test('only acting on a page counts as using it', async () => {
+  const d = loadDialogs();
+  const active = async () => (await d.send({ claudeHooks: 'hello' })).activeMs > 0;
+  for (const m of ['get_text', 'snapshot', 'screenshot', 'capture_info', 'gif_frame', 'network_requests', 'list_tabs']) {
+    await d.before(m);
+    assert.equal(await active(), false, m);
+  }
+  await d.before('click');
+  assert.equal(await active(), true);
+});
+
+test('an answered dialog is reported; its text only for an allowed site', async () => {
+  for (const allowed of [true, false]) {
+    const d = loadDialogs({ allowed });
+    d.send({ claudeHooks: 'dialog', record: { type: 'confirm', message: 'Delete?', answer: false, time: 1 } });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(d.events.length, 1);
+    const { event, tabId, type, answer, message } = d.events[0];
+    assert.deepEqual([event, tabId, type, answer], ['dialog', 1, 'confirm', false]);
+    if (allowed) assert.equal(message, 'Delete?');
+    else assert.match(message, /hidden/);
+  }
+});
+
+test('tool results mention answered dialogs once', async () => {
+  const { default: register } = await import('../tools/dialogs.js');
+  let emit;
+  let extra;
+  register({ tool() {}, z, onEvent: (event, fn) => { assert.equal(event, 'dialog'); emit = fn; }, addToResult: (fn) => { extra = fn; } });
+  assert.deepEqual(await extra('click'), {});
+  const popup = (over) => ({ tabId: 1, type: 'confirm', message: 'Delete?', answer: false, ...over });
+
+  const clicked = extra('click'); // the report arrives while the click is being finished
+  emit(popup());
+  const first = await clicked;
+  assert.deepEqual(first.popups, [popup()]);
+  assert.match(first.popupsNote, /firefox_dialog_answer/);
+  assert.deepEqual(await extra('get_text'), {});
+
+  emit(popup({ answer: true }));
+  assert.deepEqual(await extra('click'), { popups: [popup({ answer: true })] }); // nothing was refused
+  emit(popup());
+  assert.deepEqual(await extra('dialogs'), {}); // listed by the tool itself
+  assert.deepEqual(await extra('click'), {});
+  for (let i = 0; i < 50; i++) emit(popup({ message: String(i) }));
+  const many = (await extra('click')).popups;
+  assert.deepEqual([many.length, many[0].message, many.at(-1).message], [20, '30', '49']);
 });

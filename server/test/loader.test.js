@@ -40,3 +40,33 @@ test('loader registers tools from a module and runs before/after hooks', async (
   assert.equal(logged.length, 3);
   assert.match(logged[0], /broken hook/);
 });
+
+test('addToResult adds fields to objects, and a text block to lists and images', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'fc-loader-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
+  writeFileSync(join(dir, 'demo.js'), `export default function register(api) {
+    let note = {};
+    api.onEvent('note', (data) => { note = data; });
+    api.addToResult(async () => note);
+    api.addToResult(() => { throw new Error('broken extra'); });
+    api.tool('object', '', {}, async () => ({ a: 1 }));
+    api.tool('nothing', '', {}, async () => undefined);
+    api.tool('list', '', {}, async () => [1, 2]);
+    api.tool('image', '', {}, async () => ({ content: [{ type: 'image', data: 'x', mimeType: 'image/png' }] }));
+  }`);
+  const tools = {};
+  let emit;
+  await loadTools({
+    dir, call: async () => {}, log: () => {},
+    mcp: { registerTool: (name, _config, cb) => { tools[name] = cb; } },
+    onEvent: (event, fn) => { assert.equal(event, 'note'); emit = fn; },
+  });
+  const all = async () => Object.fromEntries(await Promise.all(Object.keys(tools).map(async (n) => [n.slice(8),
+    (await tools[n]({})).content.map((c) => (c.type === 'text' ? JSON.parse(c.text) : c.type))])));
+  assert.deepEqual(await all(), { object: [{ a: 1 }], nothing: [{}], list: [[1, 2]], image: ['image'] });
+  emit({ extra: 'x' });
+  assert.deepEqual(await all(), {
+    object: [{ a: 1, extra: 'x' }], nothing: [{ extra: 'x' }], list: [[1, 2], { extra: 'x' }], image: ['image', { extra: 'x' }],
+  });
+});

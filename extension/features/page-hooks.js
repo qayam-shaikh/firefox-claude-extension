@@ -9,9 +9,12 @@
   const MAX_TEXT = 2000;
   const MAX_ITEMS = 10;
   const ANSWER_TTL_MS = 30000;
+  const MAX_ANSWERS = 20; // automatic answers per ANSWERS_MS
+  const ANSWERS_MS = 2000;
   const buffer = [];
   let activeUntil = 0; // Claude is using this tab until then
   let armed = null; // answer for the next dialog only
+  let answered = []; // times of recent automatic answers
 
   const isTop = window.top === window;
   const cut = (s) => (s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) : s);
@@ -91,6 +94,16 @@
     }, con, exportOpts(name));
   }
 
+  // "Ask again until they say yes" would loop forever on automatic answers and freeze
+  // the tab. After a burst of them the user gets the real dialog and can deal with it.
+  function tooMany() {
+    const now = Date.now();
+    answered = answered.filter((t) => now - t < ANSWERS_MS);
+    if (answered.length >= MAX_ANSWERS) return true;
+    answered.push(now);
+    return false;
+  }
+
   function answerDialog(type, args) {
     let accept = false;
     let text;
@@ -121,7 +134,8 @@
       try {
         // Not Claude's doing: the user gets the normal browser dialog.
         // __claudeLoadUntil is set by dialogs.js on a page Claude is loading.
-        if (Date.now() >= activeUntil && !(Date.now() < window.__claudeLoadUntil)) return Reflect.apply(original, page, args);
+        const inUse = Date.now() < activeUntil || Date.now() < window.__claudeLoadUntil;
+        if (!inUse || tooMany()) return Reflect.apply(original, page, args);
         return answerDialog(type, args);
       } catch (e) {
         return type === "confirm" ? false : type === "prompt" ? null : undefined;

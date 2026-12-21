@@ -18,9 +18,9 @@ one() {
   start=$SECONDS
   timeout --kill-after=10 420 node "$file" >"$log" 2>&1 </dev/null
   code=$?
-  printf '%-4s %-12s passed=%-3s failed=%-3s %3ss  exit=%s\n' \
+  printf '%-4s %-12s passed=%-3s failed=%-3s %4ss  exit=%s\n' \
     "$([ $code -eq 0 ] && echo OK || echo FAIL)" "$1" \
-    "$(grep -cE '^(PASS|✓|ok)\b|^ *PASS ' "$log")" "$(grep -cE '^ *FAIL' "$log")" $((SECONDS - start)) $code
+    "$(grep -E '^ *PASS ' "$log" | sort -u | wc -l)" "$(grep -cE '^ *FAIL' "$log")" $((SECONDS - start)) $code
   return $code
 }
 export -f one

@@ -54,8 +54,11 @@ async function load({ storage = {}, tabs = [], config = {}, earlierHooks = [] } 
     connect: () => { env.connects++; }, reconnectNow: () => { env.reconnects++; context.connect(); },
   };
   vm.createContext(context);
+  context.siteGateReady = false;
   vm.runInContext(code, context);
+  assert.equal(context.siteGateReady, false, 'calls allowed before every method is wrapped');
   env.loadedEvent();
+  assert.equal(context.siteGateReady, true);
   env.setUrl = (id, url) => { tabMap.get(id).url = url; onUpdated.emit(id, { url }); };
   env.addTab = (t) => tabMap.set(t.id, { status: 'complete', ...t });
   env.closeTab = (id) => { tabMap.delete(id); onRemoved.emit(id); };
@@ -389,6 +392,44 @@ test('site_permissions reports only the current tab', async () => {
   const env = await load({ tabs: [tab(1, site)], storage: { allowedSites: ['secret.test'] } });
   const out = await env.run('site_permissions', {});
   assert.deepEqual({ ...out }, { askingBeforeNewSites: true, tabId: 1, site: 'example.com', status: 'not_allowed_yet' });
+});
+
+test('www. and the bare name are one site, nothing else is', async () => {
+  const env = await load({ tabs: [tab(1, 'https://www.example.com/a')], storage: { allowedSites: ['example.com'] } });
+  const params = {};
+  await env.run('get_text', params);
+  assert.equal(params.claudeHost, 'www.example.com', 'the page must still check its exact host');
+  await env.run('navigate', { url: 'https://example.com/' });
+  assert.equal(env.windows.length, 0);
+  const others = [
+    ['https://www2.example.com/', 'www2.example.com'],
+    ['https://wwwexample.com/', 'wwwexample.com'],
+    ['https://www.www.example.com/', 'www.example.com'],
+    ['https://www.example.com:8443/', 'example.com:8443'],
+    ['https://www.example.com.evil.test/', 'example.com.evil.test'],
+    ['https://www.com/', 'www.com'],
+  ];
+  for (const [url, host] of others) {
+    env.setUrl(1, url);
+    assert.equal(await asksFor(env, 'get_text', {}), host, url);
+  }
+
+  // "Allow once" survives the usual example.com -> www.example.com redirect.
+  const once = await load({ tabs: [tab(1, site)] });
+  await decided(once, 'once', 'get_text', {});
+  once.setUrl(1, 'https://www.example.com/');
+  await once.run('get_text', {});
+  assert.equal(once.windows.length, 1);
+});
+
+test('readable: page text is only shown for allowed sites', async () => {
+  const env = await load({ tabs: [tab(1, site)], storage: { allowedSites: ['ok.test'] } });
+  const { readable } = env.context.claudeSites;
+  assert.equal(await readable('https://www.ok.test/x', 1), true);
+  assert.equal(await readable(site, 1), false);
+  assert.equal(await readable('about:blank', 1), false);
+  const off = await load({ tabs: [tab(1, site)], config: { askBeforeNewSites: false } });
+  assert.equal(await off.context.claudeSites.readable(site, 1), true);
 });
 
 // Every method the other features add.

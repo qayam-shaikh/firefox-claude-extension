@@ -81,6 +81,15 @@ test('server bridges MCP tools to fake extension', async () => {
     const r3 = await client.callTool({ name: 'firefox_click', arguments: { ref: 'e1' } });
     assert.equal(r3.isError, true);
     assert.equal(r3.content[0].text, 'nope');
+
+    // A pop-up the extension answered shows up in the next result, once.
+    ws.send(JSON.stringify({ type: 'event', event: 'dialog', data: { tabId: 1, type: 'confirm', message: 'Delete?', answer: false } }));
+    ws.send(JSON.stringify({ type: 'event', event: 'unknown', data: {} }));
+    await new Promise((r) => setTimeout(r, 100));
+    const r4 = await client.callTool({ name: 'firefox_list_tabs', arguments: {} });
+    assert.equal(JSON.parse(r4.content[1].text).popups[0].message, 'Delete?');
+    const r5 = await client.callTool({ name: 'firefox_list_tabs', arguments: {} });
+    assert.equal(r5.content.length, 1);
     ws.close();
   } finally {
     await client.close();

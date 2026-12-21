@@ -4,8 +4,11 @@
   const ACTIVE_MS = 5000;
   const LOAD_MS = 35000; // longest a navigation is waited for, plus margin
   const MAX_RECORDS = 100;
-  // Methods that don't act on a page, so they must not change its dialogs.
-  const SKIP = new Set(["list_tabs", "new_tab", "close_tab", "real_input_allowed", "console_logs", "dialogs", "dialog_answer"]);
+  // Methods that only look, or don't concern a page. They must not change how its
+  // dialogs behave: the user may be working in that tab.
+  const SKIP = new Set(["list_tabs", "new_tab", "close_tab", "activate_tab", "group_tabs", "resize_window",
+    "real_input_allowed", "site_permissions", "console_logs", "network_requests", "dialogs", "dialog_answer",
+    "get_text", "snapshot", "capture_info", "screenshot", "gif_target", "gif_locate", "gif_frame"]);
   const NAVIGATION = new Set(["navigate", "go_back", "go_forward", "reload"]);
   const activeUntil = new Map();
   const records = new Map();
@@ -102,6 +105,16 @@
     await tellFrames(tabId);
   });
 
+  // The server puts this in the result of the tool that is running, so that a click
+  // cancelled by "Delete this?" is not mistaken for a success.
+  async function report(record, tab) {
+    const readable = await claudeSites.readable(tab.url, tab.id);
+    sendEvent("dialog", {
+      tabId: tab.id, type: record.type, answer: record.answer,
+      message: readable ? record.message : "(hidden: the user hasn't allowed this site yet)",
+    });
+  }
+
   browser.runtime.onMessage.addListener((msg, sender) => {
     if (!msg || !sender.tab) return undefined;
     if (msg.claudeHooks === "hello") return Promise.resolve({ activeMs: remaining(sender.tab.id) });
@@ -110,6 +123,7 @@
       list.push(msg.record);
       if (list.length > MAX_RECORDS) list.shift();
       records.set(sender.tab.id, list);
+      report(msg.record, sender.tab).catch(() => {});
     }
     return undefined;
   });

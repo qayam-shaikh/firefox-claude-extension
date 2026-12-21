@@ -188,8 +188,9 @@ await run('with --remote-debugging-port', [`--remote-debugging-port=${BIDI}`], a
   });
 
   await check('our session leaves dialogs for the user', async () => {
+    // The page asks 8s after loading, when Claude has stopped using the tab (5s).
     const t = (await tool('new_tab', { url: `${BASE}/bidi-dialog.html` })).tabId;
-    await sleep(2500);
+    await sleep(10500);
     const title = (await tool('list_tabs')).find((x) => x.tabId === t).title;
     assert.equal(title, 'waiting', 'the confirm() was answered automatically');
     await tool('close_tab', { tabId: t });
