@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Noise fixture</title>
+<style> body { margin: 0; overflow: hidden; } canvas { display: block; } </style>
+<canvas id="c"></canvas><script>
+  const c = document.getElementById('c');
+  c.width = innerWidth; c.height = innerHeight;
+  const g = c.getContext('2d');
+  const img = g.createImageData(c.width, c.height);
+  for (let i = 0; i < img.data.length; i += 65536) crypto.getRandomValues(img.data.subarray(i, i + 65536));
+  for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+  g.putImageData(img, 0, 0);
+</script>

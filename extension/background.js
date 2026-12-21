@@ -222,19 +222,6 @@ const methods = {
     await loaded;
     return urlTitle(tabId);
   },
-  async screenshot(params) {
-    const tabId = await resolveTabId(params);
-    const t = await getTab(tabId);
-    await browser.tabs.update(tabId, { active: true });
-    await browser.windows.update(t.windowId, { focused: true });
-    await new Promise((r) => setTimeout(r, 150));
-    try {
-      const dataUrl = await browser.tabs.captureVisibleTab(t.windowId, { format: "png" });
-      return { dataUrl };
-    } catch (e) {
-      throw new Error("Could not take a screenshot of this tab: " + e.message);
-    }
-  },
   get_text: (p) => page(p, "get_text"),
   snapshot: (p) => page(p, "snapshot"),
   click: (p) => page(p, "click"),

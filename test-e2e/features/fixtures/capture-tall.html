@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Tall fixture</title>
+<style> body { margin: 0; } div { height: 1000px; } </style>
+<body><script>
+  // Band i is rgb(i * 12, 0, 200): 20 bands, 20000px.
+  for (let i = 0; i < 20; i++) {
+    const d = document.createElement('div');
+    d.style.background = 'rgb(' + i * 12 + ',0,200)';
+    document.body.appendChild(d);
+  }
+</script>
