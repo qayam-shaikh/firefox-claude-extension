@@ -85,7 +85,7 @@ function call(method, params = {}) {
   });
 }
 
-const mcp = new McpServer({ name: 'firefox', version: '0.1.0' });
+const mcp = new McpServer({ name: 'firefox', version: '0.3.0' });
 await loadTools({
   dir: fileURLToPath(new URL('./tools', import.meta.url)),
   mcp, call, log,
