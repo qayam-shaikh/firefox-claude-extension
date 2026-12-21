@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>All tools fixture</title>
+<style>
+  body { font: 16px sans-serif; margin: 8px; min-height: 3000px; }
+  #box { width: 120px; height: 80px; background: #36c; }
+  #track { position: relative; width: 300px; height: 24px; background: #ddd; }
+  #knob { position: absolute; left: 0; width: 24px; height: 24px; background: #c33; touch-action: none; }
+</style>
+<p id="secret">SECRET-BODY-TEXT</p>
+<button id="btn" type="button">Press</button>
+<button id="ask" type="button">Ask me</button>
+<button id="load" type="button">Fetch</button>
+<span id="hov">hover here</span>
+<div id="box"></div>
+<div id="track"><div id="knob"></div></div>
+<input id="text" aria-label="Text" value="">
+<select id="sel" aria-label="Choice"><option value="a">A</option><option value="b">B</option></select>
+<input id="file" type="file" aria-label="File">
+<form id="form">
+  <input id="name" name="name" aria-label="Name">
+  <input id="agree" name="agree" type="checkbox" aria-label="Agree">
+  <button type="submit">Send</button>
+</form>
+<script>
+  // Every event is reported to the test's own server, so it can be read without any
+  // firefox_* tool. The port comes in the address (?log=PORT).
+  const port = new URLSearchParams(location.search).get('log');
+  const tag = new URLSearchParams(location.search).get('tag') || '';
+  function report(type, id, detail) {
+    if (port) navigator.sendBeacon('http://127.0.0.1:' + port + '/log', JSON.stringify({ host: location.host, tag, type, id, detail }));
+  }
+  const $ = (id) => document.getElementById(id);
+  for (const type of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'mouseover', 'keydown', 'keyup', 'input', 'change', 'wheel', 'scroll', 'submit', 'dragstart', 'dragover', 'drop', 'focusin']) {
+    addEventListener(type, (e) => {
+      const t = e.target;
+      report(type, t && t.id !== undefined ? t.id : '', { trusted: e.isTrusted, key: e.key, value: t && typeof t.value === 'string' ? t.value : undefined });
+    }, { capture: true, passive: true });
+  }
+  addEventListener('resize', () => report('resize', '', { width: innerWidth }));
+  addEventListener('pageshow', () => report('pageshow', '', { url: location.href }));
+
+  $('btn').addEventListener('click', () => console.log('button was pressed'));
+  $('ask').addEventListener('click', () => report('dialog', 'ask', { result: confirm('Really do it?') }));
+  $('load').addEventListener('click', () => fetch('all-tools.html?fetched=1').then((r) => report('fetched', 'load', { status: r.status })));
+  $('file').addEventListener('change', async () => {
+    const f = $('file').files[0];
+    if (f) report('file', 'file', { name: f.name, text: await f.text() });
+  });
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    report('form', 'form', { name: $('name').value, agree: $('agree').checked });
+  });
+  $('knob').addEventListener('pointerdown', (e) => {
+    const knob = $('knob');
+    const start = e.clientX - knob.offsetLeft;
+    const move = (m) => { knob.style.left = (m.clientX - start) + 'px'; };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); report('dragged', 'knob', { left: knob.offsetLeft }); };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+  });
+  // Lets the test open a dialog from the page itself, with no firefox_* tool involved.
+  addEventListener('hashchange', () => {
+    if (location.hash !== '#confirm') return;
+    report('probe-open', '');
+    report('probe-result', '', { result: confirm('probe') });
+  });
+  console.log('fixture loaded');
+  report('load', '', { url: location.href });
+</script>
