@@ -17,6 +17,7 @@
       "features/upload.js",
       "features/window.js",
       "features/capture.js",
+      "features/gif.js",
       "features/tabgroup.js",
       "features/permissions.js",
       "features/dialogs.js",

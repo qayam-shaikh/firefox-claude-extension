@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GIF fixture</title>
+<style>
+  html { scrollbar-width: none; }
+  body { margin: 0; background: rgb(255, 255, 255); height: 3000px; }
+  #box { position: absolute; left: 0; top: 0; width: 100%; height: 200px; background: rgb(0, 0, 255); }
+  button { position: absolute; width: 200px; height: 60px; border: 0; background: rgb(200, 200, 200); }
+  #go { left: 100px; top: 300px; }
+  #far { left: 100px; top: 2000px; }
+</style>
+<div id="box"></div>
+<button id="go" onclick="document.getElementById('box').style.background = 'rgb(0, 255, 0)'">Go</button>
+<button id="far" onclick="document.getElementById('box').style.background = 'rgb(255, 255, 0)'; this.style.background = 'rgb(0, 0, 0)'">Far</button>
