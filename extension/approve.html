@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Allow Claude?</title>
+<link rel="stylesheet" href="approve.css">
+</head>
+<body>
+<p class="lead">Claude wants to read and use this site</p>
+<h1 id="host">…</h1>
+<p id="idn" hidden>This name is written with non-Latin letters (shown encoded). Check it carefully.</p>
+<div class="buttons">
+  <button type="button" id="once" disabled>Allow once</button>
+  <button type="button" id="always" disabled>Always allow</button>
+  <button type="button" id="deny" class="deny" disabled>Don't allow</button>
+</div>
+<p class="hint">"Once" means this tab until it leaves the site, for at most 1 hour. Click with the mouse or touchpad. Closing this window means no.</p>
+<script src="real-click.js"></script>
+<script src="approve.js"></script>
+</body>
+</html>

@@ -1,13 +1,33 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><style>
-body{font:14px sans-serif;width:230px;padding:10px;margin:0}
-#status{font-weight:bold;margin-bottom:8px}.on{color:#1a7f37}.off{color:#c62828}
-input{width:70px}button{margin-top:8px;width:100%}
-#real{width:auto}.toggle{display:block;margin-top:10px}
-</style></head><body>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
 <div id="status" class="off">Disconnected</div>
-<label>Port <input id="port" type="number" min="1" max="65535"></label>
-<button id="reconnect">Save &amp; reconnect</button>
-<label class="toggle"><input id="real" type="checkbox" checked> Allow real mouse &amp; keyboard</label>
+<button type="button" id="stop" class="stop">Stop Claude now</button>
+<button type="button" id="resume" class="stop" hidden>Let Claude connect again</button>
+
+<div class="port">
+  <label for="port">Port</label>
+  <input id="port" type="number" min="1" max="65535">
+  <button type="button" id="reconnect">Save &amp; reconnect</button>
+</div>
+
+<div class="toggles">
+  <button type="button" role="switch" aria-checked="false" data-key="askBeforeNewSites">Ask before new sites</button>
+  <button type="button" role="switch" aria-checked="false" data-key="realInput">Allow real mouse &amp; keyboard</button>
+  <button type="button" role="switch" aria-checked="false" data-key="claudeTabGroup">Put Claude's tabs in a group</button>
+  <button type="button" role="switch" aria-checked="false" data-key="onlyClaudeGroup">Only let Claude use its own tab group</button>
+</div>
+
+<h2>Always allowed sites</h2>
+<ul id="sites"></ul>
+<p id="none">None.</p>
+<p class="hint">Switches need a mouse or touchpad click.</p>
+
+<script src="real-click.js"></script>
 <script src="popup.js"></script>
-</body></html>
+</body>
+</html>

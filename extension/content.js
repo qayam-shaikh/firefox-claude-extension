@@ -320,6 +320,11 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
   browser.runtime.onMessage.addListener((msg) => {
     const h = __claudeHandlers[msg && msg.cmd];
     if (!h) return undefined;
+    // The host the permission check approved: the tab may have navigated since.
+    const host = msg.params && msg.params.claudeHost;
+    if (typeof host === "string" && host !== location.host) {
+      return Promise.resolve({ ok: false, error: "The tab moved to another site before this could run. Try again." });
+    }
     return (async () => {
       try { return { ok: true, data: await h(msg.params || {}) }; }
       catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }

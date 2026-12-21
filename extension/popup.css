@@ -1,0 +1,22 @@
+:root { color-scheme: light dark; }
+body { font: 14px system-ui, sans-serif; width: 290px; margin: 0; padding: 10px; background: Canvas; color: CanvasText; }
+#status { font-weight: bold; margin-bottom: 8px; }
+.on { color: light-dark(#1a7f37, #6fdd8b); }
+.off { color: light-dark(#c62828, #ff8a80); }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.45; cursor: default; }
+.stop { width: 100%; padding: 7px; font-weight: 600; }
+.port { display: flex; gap: 6px; align-items: center; margin: 10px 0; }
+.port input { width: 70px; }
+.port button { flex: 1; }
+.toggles button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 2px; border: 0; border-top: 1px solid rgb(128 128 128 / 30%); background: none; color: inherit; text-align: left; }
+.toggles button::after { content: "Off"; opacity: 0.6; }
+.toggles button[aria-checked="true"]::after { content: "On"; opacity: 1; font-weight: bold; color: light-dark(#1a7f37, #6fdd8b); }
+h2 { font-size: 13px; margin: 12px 0 4px; }
+ul { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow-y: auto; }
+li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 2px 0; }
+li span { overflow-wrap: anywhere; }
+#none, .hint { opacity: 0.7; margin: 4px 0; }
+.hint { font-size: 12px; }
+[hidden] { display: none; }
