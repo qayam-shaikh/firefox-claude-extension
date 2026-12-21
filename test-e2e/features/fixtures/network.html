@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Network fixture</title>
+<p id="state">loading</p>
+<script src="network-script.js"></script>
+<img src="network-image.svg" alt="square">
+<script>
+  // ?closed=<port with nothing listening>&slow=<port that never answers>
+  const q = new URLSearchParams(location.search);
+  const get = (url, options) => fetch(url, options).then((r) => r.text()).catch(() => {});
+  (async () => {
+    await get("network-two.html?ok");
+    await get("network-two.html?ok", { cache: "force-cache" });
+    await get("network-missing");
+    await get(`http://127.0.0.1:${q.get("closed")}/refused`, { mode: "no-cors" });
+    await get("network-redirect");
+    get(`http://127.0.0.1:${q.get("slow")}/hang`, { mode: "no-cors" });
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 300);
+    await get(`http://127.0.0.1:${q.get("slow")}/abort`, { mode: "no-cors", signal: abort.signal });
+    document.getElementById("state").textContent = "finished";
+  })();
+</script>
