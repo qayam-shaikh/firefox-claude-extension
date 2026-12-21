@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-fixture'">
+<title>CSP fixture</title>
+<p id="out">none</p>
+<script>document.title = 'CSP BROKEN';</script>
+<script nonce="fixture">
+  console.log('csp page log');
+  document.getElementById('out').textContent = String(confirm('CSP confirm?'));
+</script>

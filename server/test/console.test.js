@@ -1,0 +1,158 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const src = (name) => fs.readFileSync(new URL(`../../extension/features/${name}`, import.meta.url), 'utf8');
+
+// Load page-hooks.js into a fake page. `top: false` makes it an iframe.
+function loadHooks({ top = true } = {}) {
+  let now = 1000;
+  const sent = [];
+  const native = [];
+  const listeners = {};
+  let onMessage;
+  const page = {
+    console: {},
+    alert: (...a) => { native.push(['alert', ...a]); },
+    confirm: (...a) => { native.push(['confirm', ...a]); return true; },
+    prompt: (...a) => { native.push(['prompt', ...a]); return 'typed by user'; },
+  };
+  for (const n of ['log', 'info', 'warn', 'error', 'debug', 'assert']) page.console[n] = (...a) => { native.push([n, ...a]); };
+  const window = { wrappedJSObject: page, addEventListener: (t, f) => { listeners[t] = f; } };
+  window.top = top ? window : {};
+  vm.runInNewContext(src('page-hooks.js'), {
+    window,
+    location: { href: 'https://frame.example/' },
+    Date: { now: () => now },
+    exportFunction: (fn, scope, { defineAs }) => { (scope === window ? page : scope)[defineAs] = fn; },
+    browser: { runtime: {
+      sendMessage: async (m) => { sent.push(m); return undefined; },
+      onMessage: { addListener: (f) => { onMessage = f; } },
+    } },
+  });
+  return {
+    page, native, listeners,
+    hooks: window.__claudeHooks,
+    dialogs: () => sent.filter((m) => m.claudeHooks === 'dialog').map((m) => m.record),
+    message: (m) => onMessage(m),
+    advance: (ms) => { now += ms; },
+  };
+}
+
+test('console calls are recorded and still reach the original', () => {
+  const h = loadHooks();
+  for (const n of ['log', 'info', 'warn', 'error', 'debug']) h.page.console[n](n + ' msg', 1);
+  h.page.console.assert(true, 'fine');
+  h.page.console.assert(false, 'broken');
+  const { entries } = h.hooks.read();
+  assert.deepEqual(Array.from(entries, (e) => e.level), ['log', 'info', 'warn', 'error', 'debug', 'error']);
+  assert.equal(entries[0].text, 'log msg 1');
+  assert.equal(entries.at(-1).text, 'Assertion failed: broken');
+  assert.equal(h.native.length, 7);
+});
+
+test('formatting is shallow, bounded and never throws', () => {
+  const h = loadHooks();
+  const circular = { name: 'x' };
+  circular.self = circular;
+  const hostile = new Proxy({}, { ownKeys() { throw new Error('no'); }, get() { throw new Error('no'); } });
+  h.page.console.log(circular);
+  h.page.console.log('a'.repeat(1e6));
+  h.page.console.log(new Uint8Array(1e6), Array.from({ length: 1e5 }, (_, i) => i));
+  h.page.console.log(hostile);
+  h.page.console.log('%s=%d %c!', 'n', 5, 'color: red');
+  h.page.console.log(null, undefined, 10n, Symbol('s'), () => {});
+  h.page.console.log(new TypeError('bad'));
+  const t = Array.from(h.hooks.read().entries, (e) => e.text);
+  assert.equal(t[0], '{name: "x", self: [Object]}');
+  assert.equal(t[1].length, 2000);
+  assert.ok(t[2].startsWith('[Uint8Array] [0, 1, 2') && t[2].includes('100000 items'));
+  assert.equal(t[3], '[unreadable]');
+  assert.equal(t[4], 'n=5 !');
+  assert.equal(t[5], 'null undefined 10 Symbol(s) [function]');
+  assert.ok(t[6].startsWith('TypeError: bad'));
+});
+
+test('ring buffer keeps the last 500; read(true) clears', () => {
+  const h = loadHooks();
+  for (let i = 0; i < 620; i++) h.page.console.log(i);
+  const { entries } = h.hooks.read(true);
+  assert.equal(entries.length, 500);
+  assert.equal(entries[0].text, '120');
+  assert.equal(h.hooks.read().entries.length, 0);
+});
+
+test('uncaught errors and rejections are recorded', () => {
+  const h = loadHooks();
+  h.listeners.error({ message: 'Error: boom', filename: 'a.js', lineno: 3, colno: 4 });
+  h.listeners.unhandledrejection({ reason: new Error('nope') });
+  const [a, b] = h.hooks.read().entries;
+  assert.equal(a.source, 'uncaught a.js:3:4');
+  assert.equal(a.level, 'error');
+  assert.match(b.text, /^Unhandled promise rejection: Error: nope/);
+  assert.equal(b.source, 'unhandledrejection');
+});
+
+test('dialogs are native unless Claude is active', () => {
+  const h = loadHooks();
+  assert.equal(h.page.confirm('q'), true);
+  assert.equal(h.page.prompt('p', 'd'), 'typed by user');
+  h.message({ claudeHooks: 'active', ms: 5000 });
+  assert.equal(h.page.confirm('delete?'), false);
+  assert.equal(h.page.prompt('name?'), null);
+  assert.equal(h.page.alert('hi'), undefined);
+  h.advance(5001);
+  assert.equal(h.page.confirm('later'), true);
+  assert.deepEqual(h.native.map((c) => c[1]), ['q', 'p', 'later']);
+  assert.deepEqual(Array.from(h.dialogs(), (d) => [d.type, d.message, d.answer]), [
+    ['confirm', 'delete?', false], ['prompt', 'name?', null], ['alert', 'hi', 'dismissed'],
+  ]);
+});
+
+test('a dialog answer is used once and expires', () => {
+  const h = loadHooks();
+  const active = () => h.message({ claudeHooks: 'active', ms: 1e6 });
+  active();
+  h.message({ claudeHooks: 'answer', accept: true });
+  assert.equal(h.page.confirm('a'), true);
+  assert.equal(h.page.confirm('b'), false);
+  h.message({ claudeHooks: 'answer', accept: true, text: 'bob' });
+  assert.equal(h.page.prompt('c'), 'bob');
+  h.message({ claudeHooks: 'answer', accept: true });
+  assert.equal(h.page.prompt('d', 'default'), 'default');
+  h.message({ claudeHooks: 'answer', accept: true });
+  h.advance(30001);
+  assert.equal(h.page.confirm('e'), false);
+});
+
+test('an iframe never takes the answer', () => {
+  const h = loadHooks({ top: false });
+  h.message({ claudeHooks: 'active', ms: 5000 });
+  h.message({ claudeHooks: 'answer', accept: true });
+  assert.equal(h.page.confirm('x'), false);
+  assert.equal(h.dialogs()[0].frame, 'https://frame.example/');
+});
+
+test('console_logs merges frames and filters', async () => {
+  let methods;
+  const frames = [
+    { top: true, url: 'https://a/', entries: [{ level: 'log', text: 'one', time: 2 }, { level: 'error', text: 'two', time: 4 }] },
+    null,
+    { top: false, url: 'https://b/', entries: [{ level: 'log', text: 'framed', time: 3 }] },
+  ];
+  vm.runInNewContext(src('console.js'), {
+    registerMethods: (m) => { methods = m; },
+    resolveTabId: async () => 1,
+    getTab: async () => ({ url: 'https://a/' }),
+    browser: { tabs: { executeScript: async () => frames } },
+  });
+  const all = await methods.console_logs({});
+  assert.deepEqual(Array.from(all.entries, (e) => e.text), ['one', 'framed', 'two']);
+  assert.equal(all.entries[1].frame, 'https://b/');
+  assert.equal(all.entries[0].frame, undefined);
+  assert.equal(all.entries[0].time, new Date(2).toISOString());
+  assert.deepEqual(Array.from((await methods.console_logs({ level: 'log', limit: 1 })).entries, (e) => e.text), ['framed']);
+  assert.deepEqual(Array.from((await methods.console_logs({ pattern: 'wo' })).entries, (e) => e.text), ['two']);
+  await assert.rejects(methods.console_logs({ level: 'loud' }), /level must be/);
+});

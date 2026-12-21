@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Console fixture</title>
+<button id="ask">Ask</button>
+<button id="later">Ask later</button>
+<button id="name">Name</button>
+<button id="warn">Alert</button>
+<a id="go" href="console_load.html?clicked">Go</a>
+<p id="out">none</p>
+<iframe src="console_frame.html"></iframe>
+<script>
+  const out = (v) => { document.getElementById('out').textContent = String(v); };
+  console.log('a log %s %d', 'line', 7);
+  console.info('an info line');
+  console.warn('a warn line');
+  console.error('an error line', new Error('inside'));
+  console.debug('a debug line');
+  const c = { name: 'circle' }; c.self = c; console.log(c, document.body);
+  setTimeout(() => { throw new Error('boom uncaught'); }, 0);
+  Promise.reject(new Error('boom rejected'));
+  document.getElementById('ask').onclick = () => out(confirm('Delete account?'));
+  document.getElementById('later').onclick = () => setTimeout(() => out(confirm('Later?')), 7000);
+  document.getElementById('name').onclick = () => out(prompt('Your name?'));
+  document.getElementById('warn').onclick = () => { alert('Heads up'); out('after alert'); };
+</script>
