@@ -105,14 +105,19 @@
     await tellFrames(tabId);
   });
 
+  // What Claude may see of a dialog: its text only if the user allowed the site it was on.
+  // `page` is that page's address; the tab may show another site by now.
+  async function visible({ page, ...record }, tabId) {
+    if (await claudeSites.readable(page, tabId)) return record;
+    const { type, answer, time } = record;
+    return { type, message: "(hidden: the user hasn't allowed that site)", answer, time };
+  }
+
   // The server puts this in the result of the tool that is running, so that a click
   // cancelled by "Delete this?" is not mistaken for a success.
-  async function report(record, tab) {
-    const readable = await claudeSites.readable(tab.url, tab.id);
-    sendEvent("dialog", {
-      tabId: tab.id, type: record.type, answer: record.answer,
-      message: readable ? record.message : "(hidden: the user hasn't allowed this site yet)",
-    });
+  async function report(record, tabId) {
+    const { type, message, answer } = await visible(record, tabId);
+    sendEvent("dialog", { tabId, type, message, answer });
   }
 
   browser.runtime.onMessage.addListener((msg, sender) => {
@@ -120,10 +125,11 @@
     if (msg.claudeHooks === "hello") return Promise.resolve({ activeMs: remaining(sender.tab.id) });
     if (msg.claudeHooks === "dialog") {
       const list = records.get(sender.tab.id) || [];
-      list.push(msg.record);
+      const record = Object.assign({}, msg.record, { page: sender.tab.url });
+      list.push(record);
       if (list.length > MAX_RECORDS) list.shift();
       records.set(sender.tab.id, list);
-      report(msg.record, sender.tab).catch(() => {});
+      report(record, sender.tab.id).catch(() => {});
     }
     return undefined;
   });
@@ -134,7 +140,7 @@
     async dialogs(params) {
       const tabId = await resolveTabId(params);
       const tab = await getTab(tabId);
-      const list = records.get(tabId) || [];
+      const list = await Promise.all((records.get(tabId) || []).map((r) => visible(r, tabId)));
       return { url: tab.url, dialogs: list.map((r) => Object.assign({}, r, { time: new Date(r.time).toISOString() })) };
     },
     async dialog_answer(params) {

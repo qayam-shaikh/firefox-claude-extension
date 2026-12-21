@@ -17,6 +17,7 @@ for (const [how, edit] of Object.entries(breakIt)) {
     wsPort: 47924, httpPort: HTTP, startUrl: `http://127.0.0.1:${HTTP}/console.html`,
     fixturesDir: fileURLToPath(new URL('fixtures', import.meta.url)),
     config: { askBeforeNewSites: true },
+    readyError: /permission check isn't loaded/,
     async patchExtension(dir) {
       const file = path.join(dir, 'features', 'permissions.js');
       const src = await readFile(file, 'utf8');

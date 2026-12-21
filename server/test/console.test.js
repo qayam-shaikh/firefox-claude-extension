@@ -172,6 +172,7 @@ test('a page that asks until it hears "yes" gets the real dialog in the end', ()
 // dialogs.js with a fake browser. `allowed`: whether the user allowed the site.
 function loadDialogs({ allowed = true } = {}) {
   const events = [];
+  const methods = {};
   let hook;
   let onMessage;
   const on = () => ({ addListener() {}, removeListener() {} });
@@ -185,12 +186,12 @@ function loadDialogs({ allowed = true } = {}) {
     resolveTabId: async (p) => p.tabId ?? 1,
     getTab: async () => ({ url: 'https://a.test/' }),
     addBeforeHook: (f) => { hook = f; },
-    registerMethods() {},
+    registerMethods: (m) => Object.assign(methods, m),
     sendEvent: (event, data) => events.push({ event, ...data }),
-    claudeSites: { readable: async () => allowed },
+    claudeSites: { readable: async (url) => allowed && url.startsWith('https://a.test/') },
   });
   const sender = { tab: { id: 1, url: 'https://a.test/' } };
-  return { events, before: (method, params = {}) => hook(method, params), send: (msg) => onMessage(msg, sender) };
+  return { events, methods, sender, before: (method, params = {}) => hook(method, params), send: (msg) => onMessage(msg, sender) };
 }
 
 test('only acting on a page counts as using it', async () => {
@@ -215,6 +216,21 @@ test('an answered dialog is reported; its text only for an allowed site', async 
     if (allowed) assert.equal(message, 'Delete?');
     else assert.match(message, /hidden/);
   }
+});
+
+test("firefox_dialogs doesn't show one site's text on another site", async () => {
+  const d = loadDialogs();
+  const show = (message, url) => {
+    d.sender.tab.url = url;
+    d.send({ claudeHooks: 'dialog', record: { type: 'confirm', message, answer: false, time: 1, frame: url } });
+  };
+  show('balance 123?', 'https://bank.test/');
+  show('ok?', 'https://a.test/'); // the same tab, later
+  const { dialogs } = await d.methods.dialogs({});
+  assert.equal(dialogs.length, 2);
+  assert.ok(!JSON.stringify(dialogs).includes('123') && !JSON.stringify(dialogs).includes('bank'), JSON.stringify(dialogs));
+  assert.equal(dialogs[1].message, 'ok?');
+  assert.ok(!('page' in dialogs[1]));
 });
 
 test('tool results mention answered dialogs once', async () => {

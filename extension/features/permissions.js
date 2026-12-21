@@ -312,7 +312,9 @@
       const fn = methods[name];
       methods[name] = async (params) => afterwards(name, params, await fn(params));
     }
-    siteGateReady = true; // background.js refuses every call before this
+    // background.js refuses every call before this. The hook is missing if this script
+    // failed half-way.
+    siteGateReady = beforeHooks.includes(gate);
   });
 
   // ---- leaving a site ends "allow once" ----

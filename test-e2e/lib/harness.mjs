@@ -43,7 +43,7 @@ async function patchConfig(dir, values) {
 }
 
 export async function startHarness({
-  wsPort, httpPort, fixturesDir, startUrl, headless = true, firefoxArgs = [], config = {},
+  wsPort, httpPort, fixturesDir, startUrl, headless = true, firefoxArgs = [], config = {}, readyError,
   env = {}, // extra environment variables for the MCP server process
   patchExtension = async (dir) => {}, // may edit the extension copy before Firefox starts
 }) {
@@ -131,7 +131,7 @@ export async function startHarness({
     for (;;) {
       alive();
       const r = await call('list_tabs');
-      if (!r.isError) break;
+      if (!r.isError || readyError?.test(r.content[0].text)) break;
       if (!/not connected/.test(r.content[0].text)) throw new Error(r.content[0].text);
       if (webExt.exitCode !== null) throw new Error(`web-ext exited early (code ${webExt.exitCode})`);
       if (Date.now() > end) throw new Error(`extension never connected (${CONNECT_MS / 1000}s)`);
