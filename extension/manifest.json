@@ -6,8 +6,27 @@
   "browser_specific_settings": {
     "gecko": { "id": "firefox-claude@local", "strict_min_version": "142.0", "data_collection_permissions": { "required": ["none"] } }
   },
-  "permissions": ["tabs", "activeTab", "<all_urls>", "storage"],
-  "background": { "scripts": ["background.js"], "persistent": true },
+  "permissions": ["tabs", "activeTab", "<all_urls>", "storage", "webRequest"],
+  "background": {
+    "scripts": [
+      "config.js",
+      "background.js",
+      "features/console.js",
+      "features/network.js",
+      "features/forms.js",
+      "features/upload.js",
+      "features/window.js",
+      "features/capture.js",
+      "features/tabgroup.js",
+      "features/permissions.js",
+      "features/dialogs.js",
+      "features/bidi.js"
+    ],
+    "persistent": true
+  },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["features/page-hooks.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true }
+  ],
   "browser_action": {
     "default_title": "Claude Firefox Bridge",
     "default_popup": "popup.html",

@@ -1,7 +1,9 @@
 "use strict";
 // Persistent background page: holds the WebSocket to the local MCP server.
+// Core only. Feature scripts (features/*.js, loaded after this one) use these globals:
+// registerMethods, addBeforeHook, page, resolveTabId, getTab, waitComplete.
 
-const DEFAULT_PORT = 47823;
+const DEFAULT_PORT = CONFIG.port;
 const RECONNECT_MS = 2000;
 let ws = null;
 let port = DEFAULT_PORT;
@@ -54,12 +56,30 @@ async function onMessage(sock, raw) {
   try {
     const fn = methods[msg.method];
     if (!fn) throw new Error("Unknown method '" + msg.method + "'");
-    const data = await fn(msg.params || {});
+    const params = msg.params || {};
+    for (const hook of beforeHooks) await hook(msg.method, params);
+    const data = await fn(params);
     reply = { id: msg.id, type: "result", ok: true, data: data === undefined ? {} : data };
   } catch (e) {
     reply = { id: msg.id, type: "result", ok: false, error: (e && e.message) || String(e) };
   }
   if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(reply));
+}
+
+// ---- extension points for feature scripts ----
+const beforeHooks = [];
+
+// Run fn(method, params) before every method, in registration order; throwing refuses the call.
+function addBeforeHook(fn) {
+  beforeHooks.push(fn);
+}
+
+// Add methods the server can call. All or nothing: a duplicate name throws.
+function registerMethods(obj) {
+  for (const name of Object.keys(obj)) {
+    if (Object.prototype.hasOwnProperty.call(methods, name)) throw new Error("Method '" + name + "' is already registered");
+  }
+  Object.assign(methods, obj);
 }
 
 // ---- OS focus tracking (real input) ----
@@ -122,15 +142,18 @@ async function urlTitle(tabId) {
   return { url: t.url, title: t.title };
 }
 
-// Inject content.js (it guards against double injection) and send a command.
-async function page(params, cmd) {
+// Inject content.js (it guards against double injection), then each of extraFiles, and
+// send a command. Extra files are injected on every call: they must be safe to run twice.
+async function page(params, cmd, extraFiles = []) {
   const tabId = await resolveTabId(params);
   const tab = await getTab(tabId);
   if (!/^(https?|file|ftp):/i.test(tab.url || "") && tab.url !== "about:blank") {
     throw new Error("Cannot control this page (" + (tab.url || "unknown") + "). Firefox blocks extensions on about:, addons and other privileged pages. Navigate to a normal web page first.");
   }
   try {
-    await browser.tabs.executeScript(tabId, { file: "content.js", runAt: "document_idle" });
+    for (const file of ["content.js", ...extraFiles]) {
+      await browser.tabs.executeScript(tabId, { file, runAt: "document_idle" });
+    }
   } catch (e) {
     throw new Error("Could not inject into the page: " + e.message);
   }

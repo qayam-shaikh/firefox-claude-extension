@@ -1,13 +1,12 @@
 # E2E test (real Firefox)
 
-Needs `server/node_modules` installed. From this folder:
+Needs `server/node_modules` installed. From the repository root:
 
-    python3 -m http.server 8765 --bind 127.0.0.1 &          # fixture
-    npx --yes web-ext run --source-dir ../extension --no-input --arg=--headless --arg=--new-instance &   # throwaway profile
-    node run.mjs                                            # waits up to 40s for the extension, prints PASS/FAIL per tool
+    node test-e2e/run.mjs
 
-Set FIXTURE_PORT if 8765 is taken. Stop the two background processes afterwards (by PID).
-Port 47823 must be free (run.mjs spawns its own server/index.js).
+It starts its own fixture server (port 8770, `FIXTURE_PORT` overrides), a headless Firefox with a throwaway profile, a copy of the extension pointed at port 47910 and its own MCP server, prints PASS/FAIL per tool and cleans up. A running Claude session on 47823 is not disturbed.
+
+New tests can use `lib/harness.mjs`: `startHarness({ wsPort, httpPort, fixturesDir, startUrl, headless, firefoxArgs, config, env, patchExtension })` returns `{ client, tool(name, args), cleanup() }`. `config` overrides keys of `extension/config.js` in the copy (`askBeforeNewSites` defaults to false there), `env` adds variables for the MCP server, `patchExtension(dir)` may edit the copy before Firefox starts.
 
 ## Real input live test
 

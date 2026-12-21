@@ -1,40 +1,28 @@
-// E2E: node run.mjs  (expects fixture on FIXTURE_PORT, default 8765, and Firefox with the extension running)
-import { createRequire } from 'node:module';
+// E2E: node test-e2e/run.mjs  (starts its own fixture server, headless Firefox and MCP server)
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const req = createRequire(path.join(root, 'server', 'package.json'));
-const { Client } = await import(req.resolve('@modelcontextprotocol/sdk/client/index.js'));
-const { StdioClientTransport } = await import(req.resolve('@modelcontextprotocol/sdk/client/stdio.js'));
+import { startHarness } from './lib/harness.mjs';
 
-const FP = process.env.FIXTURE_PORT || 8765;
-const BASE = `http://127.0.0.1:${FP}`;
-const transport = new StdioClientTransport({ command: 'node', args: ['server/index.js'], cwd: root, stderr: 'inherit' });
-const client = new Client({ name: 'e2e', version: '1' });
-await client.connect(transport);
+const WS_PORT = 47910; // not 47823: a running Claude session may hold that one
+const HTTP_PORT = Number(process.env.FIXTURE_PORT) || 8770;
+const BASE = `http://127.0.0.1:${HTTP_PORT}`;
+
+let harness;
+try {
+  harness = await startHarness({ wsPort: WS_PORT, httpPort: HTTP_PORT, fixturesDir: path.dirname(fileURLToPath(import.meta.url)), startUrl: 'about:blank' });
+} catch (e) {
+  console.log('FAIL:', e.message);
+  process.exit(2);
+}
+const J = harness.tool;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function raw(name, args = {}) { return client.callTool({ name: 'firefox_' + name, arguments: args }); }
-async function J(name, args) {
-  const r = await raw(name, args);
-  const t = r.content?.[0]?.text;
-  if (r.isError) throw new Error(`${name}: ${t}`);
-  return JSON.parse(t);
-}
 const results = {};
 async function check(name, fn) {
   try { await fn(); results[name] = 'PASS'; console.log(`PASS ${name}`); }
   catch (e) { results[name] = 'FAIL'; console.log(`FAIL ${name}: ${e.message}`); }
 }
 const ok = (c, m) => { if (!c) throw new Error('assert: ' + m); };
-
-// wait for extension
-let up = false;
-for (let i = 0; i < 40 && !up; i++) {
-  const r = await raw('list_tabs');
-  if (!r.isError) up = true; else if (!/not connected/.test(r.content[0].text)) { console.log('unexpected:', r.content[0].text); break; } else await sleep(1000);
-}
-if (!up) { console.log('FAIL: extension never connected'); await client.close(); process.exit(2); }
 
 let tab, tab2;
 await check('list_tabs', async () => { const t = await J('list_tabs'); ok(Array.isArray(t) && t.length >= 1 && 'tabId' in t[0], JSON.stringify(t)); });
@@ -105,9 +93,7 @@ await check('eval_js', async () => {
   ok(v.result === 43, JSON.stringify(v));
 });
 await check('screenshot', async () => {
-  const r = await raw('screenshot', { tabId: tab });
-  ok(!r.isError, r.content?.[0]?.text);
-  const c = r.content[0];
+  const c = (await J('screenshot', { tabId: tab }))[0];
   ok(c.type === 'image' && c.mimeType === 'image/png', 'type');
   const buf = Buffer.from(c.data, 'base64');
   ok(buf.length > 500 && buf.subarray(1, 4).toString() === 'PNG', 'png bytes ' + buf.length);
@@ -140,5 +126,5 @@ const names = ['list_tabs','new_tab','close_tab','activate_tab','navigate','go_b
 console.log('\n=== SUMMARY ===');
 let bad = 0;
 for (const n of names) { const r = results[n] || 'FAIL(not run)'; if (r !== 'PASS') bad++; console.log(r.padEnd(5), 'firefox_' + n); }
-await client.close();
+await harness.cleanup();
 process.exit(bad ? 1 : 0);

@@ -1,89 +1,27 @@
 // LIVE test of the firefox_real_* tools: node test-e2e/real.mjs
 // WARNING: moves the REAL cursor and types on the REAL keyboard. See README.md.
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { startHarness } from './lib/harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..');
-const req = createRequire(path.join(root, 'server', 'package.json'));
-const { Client } = await import(req.resolve('@modelcontextprotocol/sdk/client/index.js'));
-const { StdioClientTransport } = await import(req.resolve('@modelcontextprotocol/sdk/client/stdio.js'));
 
 const WS_PORT = 47901; // not 47823: a running Claude session already holds that one
 const HTTP_PORT = 8766;
 const BASE = `http://127.0.0.1:${HTTP_PORT}`;
 
-let client = null;
-let webExt = null;
-let http = null;
-let tmp = null;
+let harness = null;
 let aborted = false;
 let userActive = false; // the real-input guard tripped: stop, don't fight the user
 const USER_ACTIVITY = /You moved the mouse or typed|You're using the mouse/;
-let cleaning = null;
 
-// ---- cleanup ----
-function killGroup(pid, signal) {
-  try { process.kill(-pid, signal); return true; } catch { return false; }
-}
+// The harness cleans up and exits on these; here we only stop testing and skip the summary.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { aborted = true; });
 
-function cleanup() {
-  cleaning ??= (async () => {
-    // Client first: the server and the uinput helper exit, releasing any held key/button.
-    await client?.close().catch((e) => console.error('cleanup: client:', e.message));
-    if (webExt?.pid && killGroup(webExt.pid, 'SIGTERM')) {
-      for (let i = 0; i < 30 && killGroup(webExt.pid, 0); i++) await sleep(100);
-      killGroup(webExt.pid, 'SIGKILL');
-    }
-    http?.kill();
-    if (tmp) await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((e) => console.error('cleanup: temp dir:', e.message));
-  })();
-  return cleaning;
-}
-
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(sig, () => {
-    aborted = true;
-    console.error(`\n${sig}: cleaning up`);
-    cleanup().finally(() => process.exit(130));
-  });
-}
-
-// ---- setup helpers ----
-function assertPortFree(port) {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once('error', (e) => reject(new Error(`port ${port} is not free (${e.code})`)));
-    s.listen(port, '127.0.0.1', () => s.close(() => resolve()));
-  });
-}
-
-async function copyExtension() {
-  tmp = await mkdtemp(path.join(os.tmpdir(), 'firefox-claude-real-'));
-  await cp(path.join(root, 'extension'), tmp, { recursive: true });
-  const file = path.join(tmp, 'background.js');
-  const src = await readFile(file, 'utf8');
-  const pattern = 'const DEFAULT_PORT = 47823';
-  if (!src.includes(pattern)) throw new Error(`"${pattern}" not found in extension/background.js; cannot move the test to port ${WS_PORT}`);
-  await writeFile(file, src.replace(pattern, `const DEFAULT_PORT = ${WS_PORT}`));
-}
-
-// ---- MCP helpers ----
-async function raw(name, args = {}) {
-  if (aborted) throw new Error('aborted');
-  return client.callTool({ name: 'firefox_' + name, arguments: args }, undefined, { timeout: 120000 });
-}
 async function J(name, args) {
-  const r = await raw(name, args);
-  const t = r.content?.[0]?.text;
-  if (r.isError) throw new Error(`${name}: ${t}`);
-  return JSON.parse(t);
+  if (aborted) throw new Error('aborted');
+  return harness.tool(name, args);
 }
 
 const results = {};
@@ -227,34 +165,15 @@ async function tests(tabId) {
 }
 
 async function main() {
-  await assertPortFree(WS_PORT);
-  await assertPortFree(HTTP_PORT);
-  await copyExtension();
+  delete process.env.FIREFOX_CLAUDE_IDLE_CMD; // this test must use the real idle monitor
+  // Visible Firefox.
+  harness = await startHarness({ wsPort: WS_PORT, httpPort: HTTP_PORT, fixturesDir: here, startUrl: BASE + '/real.html', headless: false });
 
-  http = spawn('python3', ['-m', 'http.server', String(HTTP_PORT), '--bind', '127.0.0.1', '--directory', here], { stdio: 'ignore' });
-  http.on('error', (e) => console.error('http.server:', e.message));
-
-  // Visible Firefox with a throwaway profile (web-ext's default). Own process group for cleanup.
-  webExt = spawn('npx', ['--yes', 'web-ext', 'run', '--source-dir', tmp, '--no-input', '--arg=--new-instance',
-    '--start-url', BASE + '/real.html'], { cwd: os.tmpdir(), detached: true, stdio: ['ignore', 2, 2] });
-  webExt.on('error', (e) => console.error('web-ext:', e.message));
-
-  const env = { ...process.env, FIREFOX_CLAUDE_PORT: String(WS_PORT) };
-  delete env.FIREFOX_CLAUDE_HELPER_CMD; // this test must use the real helper
-  delete env.FIREFOX_CLAUDE_IDLE_CMD;   // and the real idle monitor
-  client = new Client({ name: 'e2e-real', version: '1' });
-  await client.connect(new StdioClientTransport({ command: 'node', args: [path.join(root, 'server', 'index.js')], cwd: root, env, stderr: 'inherit' }));
-
-  // Wait for the extension to connect and the fixture tab to exist.
+  // Wait for the fixture tab to exist.
   const end = Date.now() + 60000;
   let tab = null;
-  while (!tab) {
-    const r = await raw('list_tabs');
-    if (!r.isError) tab = JSON.parse(r.content[0].text).find((t) => t.url === BASE + '/real.html');
-    else if (!/not connected/.test(r.content[0].text)) throw new Error(r.content[0].text);
-    if (tab) break;
-    if (webExt.exitCode !== null) throw new Error(`web-ext exited early (code ${webExt.exitCode})`);
-    if (Date.now() > end) throw new Error(r.isError ? 'extension never connected (60s)' : 'real.html tab never appeared (60s)');
+  while (!(tab = (await J('list_tabs')).find((t) => t.url === BASE + '/real.html'))) {
+    if (Date.now() > end) throw new Error('real.html tab never appeared (60s)');
     await sleep(1000);
   }
   await J('activate_tab', { tabId: tab.tabId });
@@ -282,7 +201,7 @@ try {
     for (const n of names) console.log((results[n] ?? 'FAIL (not run)').padEnd(15), n);
     if (userActive) console.log('ABORTED: user activity');
   }
-  await cleanup();
+  await harness?.cleanup();
 }
 // On abort the signal handler sets the exit code.
 if (!aborted) process.exit(userActive ? 3 : !fatal && names.every((n) => results[n] === 'PASS') ? 0 : 1);

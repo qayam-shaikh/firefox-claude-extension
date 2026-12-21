@@ -1,5 +1,11 @@
 "use strict";
 // Injected on demand by background.js. Guarded against double injection.
+
+// Command handlers, shared with other content files injected after this one (all content
+// scripts of the extension share one global per frame). A handler is (params) -> data.
+var __claudeHandlers = (typeof __claudeHandlers !== 'undefined' && __claudeHandlers) || {};
+function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
+
 (function () {
   if (window.__claudeBridgeInjected) return;
   window.__claudeBridgeInjected = true;
@@ -309,10 +315,10 @@
     return data;
   }
 
-  const handlers = { pointer_target, pointer_watch, pointer_last, key_watch, key_count, focus_state, snapshot, click, type, press_key, scroll, select_option, wait_for, get_text, eval_js };
+  __claudeRegister({ pointer_target, pointer_watch, pointer_last, key_watch, key_count, focus_state, snapshot, click, type, press_key, scroll, select_option, wait_for, get_text, eval_js });
 
   browser.runtime.onMessage.addListener((msg) => {
-    const h = handlers[msg && msg.cmd];
+    const h = __claudeHandlers[msg && msg.cmd];
     if (!h) return undefined;
     return (async () => {
       try { return { ok: true, data: await h(msg.params || {}) }; }
