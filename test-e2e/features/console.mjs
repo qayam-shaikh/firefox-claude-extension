@@ -167,6 +167,20 @@ try {
     const r = await tool('eval_js', { tabId: other, code: 'document.getElementById("out").textContent' });
     assert.equal(r.result, 'false', 'new_tab');
   });
+  // alert() has no stand-in here: a real one would block the tab and hang the next call.
+  await check('a real alert on load never blocks: link click, back, forward (5 rounds)', async () => {
+    for (let i = 0; i < 5; i++) {
+      await tool('navigate', { tabId, url: `${BASE}/console.html` });
+      await click('#goalert');
+      await sleep(i % 2 ? 700 : 200);
+      assert.equal((await state())[0], 'went on', `click, round ${i}`);
+      const t = Date.now();
+      await tool('go_back', { tabId });
+      await tool('go_forward', { tabId });
+      assert.equal((await state())[0], 'went on', `forward, round ${i}`);
+      assert.ok(Date.now() - t < 5000, `back and forward took ${Date.now() - t} ms`);
+    }
+  });
   await check('a load Claude did not cause is native again', async () => {
     await tool('navigate', { tabId, url: `${BASE}/console_load.html` });
     for (let i = 0; i < 3; i++) {

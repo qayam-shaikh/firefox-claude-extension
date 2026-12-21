@@ -57,10 +57,14 @@
     else onLoaded.set(tabId, (onLoaded.get(tabId) || []).concat(done));
   }
 
-  // Page loads Claude causes indirectly: clicks, submits, redirects, history.
+  // Page loads Claude causes indirectly: clicks, submits, redirects, history. The request
+  // is held until the mark is in place (a few ms); a fast page would show its dialog first,
+  // and that blocks the tab. Loads in tabs Claude isn't using are not touched.
   browser.webRequest.onBeforeRequest.addListener((d) => {
-    if (remaining(d.tabId) > 0) markLoadOf(d.url, d.tabId);
-  }, { urls: ["<all_urls>"], types: ["main_frame"] });
+    if (remaining(d.tabId) === 0) return undefined;
+    const limit = new Promise((r) => setTimeout(r, 1000));
+    return Promise.race([markLoadOf(d.url, d.tabId), limit]).then(() => ({}));
+  }, { urls: ["<all_urls>"], types: ["main_frame"] }, ["blocking"]);
 
   // Never let a stuck page (e.g. a dialog already open) hold up the tool call.
   function tellFrames(tabId) {
@@ -69,23 +73,13 @@
   }
 
   // A navigation counts as Claude activity until the page has loaded.
+  // waitComplete also asks for the tab's status, in case the "complete" event is missed.
   function watchLoad(tabId) {
-    let loading = false;
-    const done = () => {
-      browser.tabs.onUpdated.removeListener(listener);
-      clearTimeout(noLoad);
-      clearTimeout(giveUp);
+    waitComplete(tabId, LOAD_MS - ACTIVE_MS).then(() => {
+      if (!activeUntil.has(tabId)) return; // closed meanwhile
       activeUntil.set(tabId, Date.now() + ACTIVE_MS);
       tellFrames(tabId);
-    };
-    const listener = (id, info) => {
-      if (id !== tabId) return;
-      if (info.status === "loading") loading = true;
-      else if (info.status === "complete" && loading) done();
-    };
-    browser.tabs.onUpdated.addListener(listener);
-    const noLoad = setTimeout(() => { if (!loading) done(); }, 1500); // #hash and the like
-    const giveUp = setTimeout(done, LOAD_MS - ACTIVE_MS);
+    });
   }
 
   addBeforeHook(async (method, params) => {

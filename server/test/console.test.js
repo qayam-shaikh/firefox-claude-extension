@@ -185,6 +185,7 @@ function loadDialogs({ allowed = true } = {}) {
     },
     resolveTabId: async (p) => p.tabId ?? 1,
     getTab: async () => ({ url: 'https://a.test/' }),
+    waitComplete: async () => {},
     addBeforeHook: (f) => { hook = f; },
     registerMethods: (m) => Object.assign(methods, m),
     sendEvent: (event, data) => events.push({ event, ...data }),
