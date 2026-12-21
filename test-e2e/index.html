@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Fixture One</title></head>
+<body style="height:3000px">
+<h1>Fixture One</h1>
+<label for="t">Text box</label><input id="t" type="text" placeholder="text input">
+<label for="ta">Area</label><textarea id="ta"></textarea>
+<div id="ce" contenteditable="true" style="border:1px solid #000;min-height:20px">ce:</div>
+<label for="sel">Pick</label>
+<select id="sel"><option value="a">Alpha</option><option value="b">Beta</option><option value="c">Gamma</option></select>
+<button id="btn" onclick="document.getElementById('status').textContent='Clicked!'">Click me</button>
+<p id="status">Not clicked</p>
+<form id="f" onsubmit="event.preventDefault();document.getElementById('submitted').textContent='Submitted: '+this.q.value">
+  <input name="q" id="q" placeholder="form field"><button type="submit">Send</button>
+</form>
+<p id="submitted">nothing submitted</p>
+<a id="lnk" href="page2.html">Go to page two</a>
+<div id="late-host"></div>
+<script>
+setTimeout(()=>{const d=document.createElement('div');d.id='late';d.textContent='Late element appeared';document.getElementById('late-host').appendChild(d);},2000);
+window.fixtureValue = 42;
+</script>
+<div style="margin-top:2000px" id="bottom">Bottom</div>
+</body></html>

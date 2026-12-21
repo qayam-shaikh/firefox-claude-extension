@@ -1,0 +1,85 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Real Input Fixture</title>
+<style>
+  body { margin: 8px; font: 14px sans-serif; width: 640px; }
+  .row { display: flex; gap: 12px; margin-bottom: 8px; align-items: stretch; }
+  .pad { width: 150px; height: 60px; display: flex; align-items: center; justify-content: center;
+         border: 2px solid #444; background: #eee; user-select: none; font-size: 16px; }
+  #btn { cursor: pointer; }
+  input, textarea { font: inherit; padding: 6px; width: 280px; }
+  textarea { height: 40px; resize: none; }
+  #f { margin: 0; }
+  #track { position: relative; width: 600px; height: 200px; border: 1px dashed #888; margin-bottom: 8px; }
+  #drag { position: absolute; left: 0; top: 70px; width: 60px; height: 60px; background: #36c; color: #fff;
+          cursor: grab; user-select: none; text-align: center; line-height: 60px; }
+  /* overflow hidden: the wheel must scroll the page, never this box */
+  #log { height: 80px; overflow: hidden; background: #111; color: #0f0; margin: 0; padding: 4px; }
+  #spacer { height: 2000px; }
+</style></head>
+<body>
+  <div class="row">
+    <button id="btn" class="pad">Click me</button>
+    <div id="dbl" class="pad">Double-click</div>
+    <div id="ctx" class="pad">Right-click</div>
+    <div id="hover" class="pad">Hover</div>
+  </div>
+  <div class="row">
+    <input id="name" placeholder="name" autocomplete="off" spellcheck="false">
+    <textarea id="notes" placeholder="notes" spellcheck="false"></textarea>
+  </div>
+  <div class="row">
+    <form id="f"><input id="q" placeholder="search, then Enter" autocomplete="off" spellcheck="false"></form>
+  </div>
+  <div id="track"><div id="drag">drag</div></div>
+  <pre id="log"></pre>
+  <div id="spacer"></div>
+<script>
+  "use strict";
+  window.__log = [];
+  window.__keys = { trusted: 0, untrusted: 0 };
+  window.__dragLeft = 0;
+  window.__keylog = []; // every keydown on the page, for diagnosing dropped keys
+  window.addEventListener("keydown", (e) => {
+    window.__keylog.push({ key: e.key, isTrusted: e.isTrusted, t: Math.round(performance.timeOrigin + e.timeStamp) });
+  }, true);
+
+  const $ = (id) => document.getElementById(id);
+  function record(msg) {
+    window.__log.push(msg);
+    $("log").textContent = msg + "\n" + $("log").textContent; // newest first
+  }
+  const on = (id, type, fn) => $(id).addEventListener(type, fn);
+
+  on("btn", "click", (e) => record("click trusted=" + e.isTrusted));
+  on("dbl", "dblclick", (e) => record("dblclick trusted=" + e.isTrusted));
+  on("ctx", "contextmenu", (e) => { e.preventDefault(); record("contextmenu trusted=" + e.isTrusted); });
+  on("hover", "mouseenter", (e) => record("hover trusted=" + e.isTrusted));
+  for (const id of ["name", "notes"]) {
+    on(id, "keydown", (e) => {
+      window.__keys[e.isTrusted ? "trusted" : "untrusted"]++;
+      record("keydown " + e.key + " trusted=" + e.isTrusted);
+    });
+  }
+  on("f", "submit", (e) => { e.preventDefault(); record("submit " + $("q").value); });
+
+  let grab = null;
+  on("drag", "mousedown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    grab = e.clientX - $("drag").offsetLeft;
+    record("dragstart trusted=" + e.isTrusted);
+  });
+  const place = (e) => {
+    const max = $("track").clientWidth - $("drag").offsetWidth;
+    $("drag").style.left = Math.max(0, Math.min(max, e.clientX - grab)) + "px";
+  };
+  document.addEventListener("mousemove", (e) => { if (grab !== null) place(e); });
+  document.addEventListener("mouseup", (e) => {
+    if (grab === null) return;
+    place(e);
+    grab = null;
+    window.__dragLeft = $("drag").offsetLeft;
+    record("dragend left=" + window.__dragLeft + " trusted=" + e.isTrusted);
+  });
+</script>
+</body></html>

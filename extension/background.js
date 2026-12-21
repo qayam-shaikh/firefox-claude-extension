@@ -1,0 +1,267 @@
+"use strict";
+// Persistent background page: holds the WebSocket to the local MCP server.
+
+const DEFAULT_PORT = 47823;
+const RECONNECT_MS = 2000;
+let ws = null;
+let port = DEFAULT_PORT;
+let reconnectTimer = null;
+
+function connected() {
+  return ws !== null && ws.readyState === WebSocket.OPEN;
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, RECONNECT_MS);
+}
+
+function connect() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  let sock;
+  try {
+    sock = new WebSocket("ws://127.0.0.1:" + port);
+  } catch (e) {
+    scheduleReconnect();
+    return;
+  }
+  ws = sock;
+  sock.onopen = async () => {
+    let ver = "";
+    try { ver = (await browser.runtime.getBrowserInfo()).version; } catch (e) { /* ignore */ }
+    sock.send(JSON.stringify({ type: "hello", version: 1, browser: "firefox " + ver }));
+  };
+  sock.onmessage = (ev) => onMessage(sock, ev.data);
+  sock.onclose = () => { if (ws === sock) ws = null; scheduleReconnect(); };
+  sock.onerror = () => { /* onclose follows */ };
+}
+
+function reconnectNow(newPort) {
+  if (newPort) port = newPort;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  const old = ws;
+  ws = null;
+  if (old) { old.onclose = null; try { old.close(); } catch (e) { /* ignore */ } }
+  connect();
+}
+
+async function onMessage(sock, raw) {
+  let msg;
+  try { msg = JSON.parse(raw); } catch (e) { return; }
+  if (msg.type === "ping") { sock.send(JSON.stringify({ type: "pong" })); return; }
+  if (msg.type !== "call") return;
+  let reply;
+  try {
+    const fn = methods[msg.method];
+    if (!fn) throw new Error("Unknown method '" + msg.method + "'");
+    const data = await fn(msg.params || {});
+    reply = { id: msg.id, type: "result", ok: true, data: data === undefined ? {} : data };
+  } catch (e) {
+    reply = { id: msg.id, type: "result", ok: false, error: (e && e.message) || String(e) };
+  }
+  if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(reply));
+}
+
+// ---- OS focus tracking (real input) ----
+// WINDOW_ID_NONE means another application has the keyboard.
+let appFocused = false;
+let sawFocusEvent = false;
+browser.windows.onFocusChanged.addListener((windowId) => {
+  sawFocusEvent = true;
+  appFocused = windowId !== browser.windows.WINDOW_ID_NONE;
+});
+browser.windows.getLastFocused().then((w) => {
+  if (!sawFocusEvent) appFocused = !!w.focused;
+}, () => {});
+
+// ---- helpers ----
+async function resolveTabId(params) {
+  if (params.tabId !== undefined && params.tabId !== null) return params.tabId;
+  let tabs = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tabs.length) tabs = await browser.tabs.query({ active: true });
+  if (!tabs.length) throw new Error("No active tab found. Open a tab first.");
+  return tabs[0].id;
+}
+
+async function getTab(tabId) {
+  try { return await browser.tabs.get(tabId); } catch (e) {
+    throw new Error("No tab with id " + tabId + " exists. Use list_tabs to see open tabs.");
+  }
+}
+
+// Resolve when the tab finishes loading. Start this BEFORE triggering the
+// navigation so a fast (cached) load can't finish before we listen. Same-page
+// (hash) navigations never fire "loading", so after 1.5s we also accept a tab
+// that is already complete.
+function waitComplete(tabId, maxMs = 30000) {
+  return new Promise((resolve) => {
+    let done = false;
+    let poll = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      browser.tabs.onUpdated.removeListener(listener);
+      clearTimeout(timer);
+      clearInterval(poll);
+      resolve();
+    };
+    const listener = (id, info) => { if (id === tabId && info.status === "complete") finish(); };
+    browser.tabs.onUpdated.addListener(listener);
+    const timer = setTimeout(finish, maxMs);
+    setTimeout(() => {
+      if (done) return;
+      poll = setInterval(() => {
+        browser.tabs.get(tabId).then((t) => { if (t.status === "complete") finish(); }, finish);
+      }, 250);
+    }, 1500);
+  });
+}
+
+async function urlTitle(tabId) {
+  const t = await getTab(tabId);
+  return { url: t.url, title: t.title };
+}
+
+// Inject content.js (it guards against double injection) and send a command.
+async function page(params, cmd) {
+  const tabId = await resolveTabId(params);
+  const tab = await getTab(tabId);
+  if (!/^(https?|file|ftp):/i.test(tab.url || "") && tab.url !== "about:blank") {
+    throw new Error("Cannot control this page (" + (tab.url || "unknown") + "). Firefox blocks extensions on about:, addons and other privileged pages. Navigate to a normal web page first.");
+  }
+  try {
+    await browser.tabs.executeScript(tabId, { file: "content.js", runAt: "document_idle" });
+  } catch (e) {
+    throw new Error("Could not inject into the page: " + e.message);
+  }
+  let res;
+  try {
+    res = await browser.tabs.sendMessage(tabId, { cmd, params });
+  } catch (e) {
+    // A click/Enter that navigates away can unload the page before it replies.
+    if (["click", "type", "press_key"].includes(cmd)) return { navigated: true };
+    throw new Error("The page did not respond (" + e.message + "). It may still be loading; try again.");
+  }
+  if (!res) throw new Error("The page did not respond. It may still be loading; try again.");
+  if (!res.ok) throw new Error(res.error);
+  return res.data;
+}
+
+const methods = {
+  async list_tabs() {
+    const tabs = await browser.tabs.query({});
+    return tabs.map((t) => ({ tabId: t.id, windowId: t.windowId, url: t.url, title: t.title, active: t.active }));
+  },
+  async new_tab({ url }) {
+    const t = await browser.tabs.create(url ? { url } : {});
+    return { tabId: t.id };
+  },
+  async close_tab({ tabId }) {
+    if (tabId === undefined) throw new Error("close_tab needs a tabId.");
+    await getTab(tabId);
+    await browser.tabs.remove(tabId);
+    return {};
+  },
+  async activate_tab({ tabId }) {
+    if (tabId === undefined) throw new Error("activate_tab needs a tabId.");
+    const t = await getTab(tabId);
+    await browser.tabs.update(tabId, { active: true });
+    await browser.windows.update(t.windowId, { focused: true });
+    return {};
+  },
+  async navigate(params) {
+    if (!params.url) throw new Error("navigate needs a url.");
+    const tabId = await resolveTabId(params);
+    await getTab(tabId);
+    const loaded = waitComplete(tabId);
+    await browser.tabs.update(tabId, { url: params.url });
+    await loaded;
+    return urlTitle(tabId);
+  },
+  async go_back(params) {
+    const tabId = await resolveTabId(params);
+    const loaded = waitComplete(tabId);
+    await browser.tabs.goBack(tabId);
+    await loaded;
+    return urlTitle(tabId);
+  },
+  async go_forward(params) {
+    const tabId = await resolveTabId(params);
+    const loaded = waitComplete(tabId);
+    await browser.tabs.goForward(tabId);
+    await loaded;
+    return urlTitle(tabId);
+  },
+  async reload(params) {
+    const tabId = await resolveTabId(params);
+    const loaded = waitComplete(tabId);
+    await browser.tabs.reload(tabId);
+    await loaded;
+    return urlTitle(tabId);
+  },
+  async screenshot(params) {
+    const tabId = await resolveTabId(params);
+    const t = await getTab(tabId);
+    await browser.tabs.update(tabId, { active: true });
+    await browser.windows.update(t.windowId, { focused: true });
+    await new Promise((r) => setTimeout(r, 150));
+    try {
+      const dataUrl = await browser.tabs.captureVisibleTab(t.windowId, { format: "png" });
+      return { dataUrl };
+    } catch (e) {
+      throw new Error("Could not take a screenshot of this tab: " + e.message);
+    }
+  },
+  get_text: (p) => page(p, "get_text"),
+  snapshot: (p) => page(p, "snapshot"),
+  click: (p) => page(p, "click"),
+  type: (p) => page(p, "type"),
+  press_key: (p) => page(p, "press_key"),
+  scroll: (p) => page(p, "scroll"),
+  select_option: (p) => page(p, "select_option"),
+  wait_for: (p) => page(p, "wait_for"),
+  eval_js: (p) => page(p, "eval_js"),
+  async pointer_target(params) {
+    const tabId = await resolveTabId(params);
+    const t = await getTab(tabId);
+    await browser.tabs.update(tabId, { active: true });
+    await browser.windows.update(t.windowId, { focused: true });
+    await new Promise((r) => setTimeout(r, 100));
+    const data = await page(Object.assign({}, params, { tabId }), "pointer_target");
+    return Object.assign(data, { windowId: t.windowId, tabId });
+  },
+  pointer_watch: (p) => page(p, "pointer_watch"),
+  pointer_last: (p) => page(p, "pointer_last"),
+  key_watch: (p) => page(p, "key_watch"),
+  key_count: (p) => page(p, "key_count"),
+  async focus_state(params) {
+    const tabId = await resolveTabId(params);
+    const t = await getTab(tabId);
+    const win = await browser.windows.get(t.windowId);
+    let doc;
+    try {
+      doc = await page(Object.assign({}, params, { tabId }), "focus_state");
+    } catch (e) {
+      // Privileged pages (about:newtab etc.) can't be scripted; typing into browser UI must still work.
+      doc = { docHasFocus: false, activeIsEditable: false };
+    }
+    return Object.assign({ appFocused, windowFocused: win.focused }, doc);
+  },
+  async real_input_allowed() {
+    const s = await browser.storage.local.get("realInput");
+    return { allowed: s.realInput !== false };
+  },
+};
+
+browser.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "popup_status") return Promise.resolve({ connected: connected(), port });
+  if (msg && msg.type === "popup_reconnect") {
+    return browser.storage.local.set({ port: msg.port }).then(() => { reconnectNow(msg.port); return {}; });
+  }
+  return undefined;
+});
+
+browser.storage.local.get("port").then((s) => {
+  if (s && Number.isInteger(s.port)) port = s.port;
+  connect();
+}, () => connect());
