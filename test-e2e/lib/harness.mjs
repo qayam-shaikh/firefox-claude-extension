@@ -2,7 +2,7 @@
 // web-ext, throwaway profile) and an MCP client talking to server/index.js.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -100,20 +100,28 @@ export async function startHarness({
     await assertPortFree(wsPort);
     await assertPortFree(httpPort);
 
-    tmp = await mkdtemp(path.join(os.tmpdir(), 'firefox-claude-e2e-'));
-    await cp(path.join(root, 'extension'), tmp, { recursive: true });
-    await patchConfig(tmp, { askBeforeNewSites: false, ...config, port: wsPort });
-    await patchExtension(tmp);
+    // On disk, not in /tmp: that is often RAM, and a Firefox profile takes about 100 MB.
+    // web-ext leaves its profile behind when it is killed, so it gets a TMPDIR we delete.
+    const base = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'firefox-claude-e2e');
+    await mkdir(base, { recursive: true });
+    tmp = await mkdtemp(path.join(base, 'run-'));
+    const extensionDir = path.join(tmp, 'extension');
+    const tmpDir = path.join(tmp, 'tmp');
+    await mkdir(tmpDir);
+    await cp(path.join(root, 'extension'), extensionDir, { recursive: true });
+    await patchConfig(extensionDir, { askBeforeNewSites: false, ...config, port: wsPort });
+    await patchExtension(extensionDir);
 
     start('python3', ['-I', '-m', 'http.server', String(httpPort), '--bind', '127.0.0.1', '--directory', path.resolve(fixturesDir)], { stdio: 'ignore' });
 
     // web-ext's default profile is a throwaway one.
-    const webExt = start('npx', ['--yes', 'web-ext', 'run', '--source-dir', tmp, '--no-input', '--arg=--new-instance',
+    const webExt = start('npx', ['--yes', 'web-ext', 'run', '--source-dir', extensionDir, '--no-input', '--arg=--new-instance',
       ...(headless ? ['--arg=--headless'] : []),
       ...firefoxArgs.map((a) => `--arg=${a}`),
-      ...(startUrl ? ['--start-url', startUrl] : [])], { cwd: os.tmpdir(), stdio: ['ignore', 2, 2] });
+      ...(startUrl ? ['--start-url', startUrl] : [])], { cwd: tmpDir, env: { ...process.env, TMPDIR: tmpDir }, stdio: ['ignore', 2, 2] });
 
-    const serverEnv = { ...process.env, ...env, FIREFOX_CLAUDE_PORT: String(wsPort) };
+    // Port 1: a test must never reach the user's own Firefox through trusted input.
+    const serverEnv = { ...process.env, FIREFOX_CLAUDE_BIDI_PORT: '1', ...env, FIREFOX_CLAUDE_PORT: String(wsPort) };
     delete serverEnv.FIREFOX_CLAUDE_HELPER_CMD; // e2e tests must never use a fake helper
     alive();
     client = new Client({ name: 'e2e', version: '1' });
