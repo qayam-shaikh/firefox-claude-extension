@@ -90,7 +90,8 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const breaks = el.localName === "p" ? 2 : /^(inline|contents|ruby|table-cell|table-row|table-column)/.test(display) ? 0 : 1;
     parts.push(breaks);
     const slotted = el.localName === "slot" && el.getRootNode() !== document;
-    if (el.localName === "select" || (breaks && !mixed.has(el) && !slotted)) {
+    // SVG has no innerText, so its parts are always walked.
+    if (el.innerText !== undefined && (el.localName === "select" || (breaks && !mixed.has(el) && !slotted))) {
       parts.push({ s: el.innerText, keep: true });
     } else if (style.contentVisibility !== "hidden") {
       let nodes = (el.openOrClosedShadowRoot || el).childNodes;

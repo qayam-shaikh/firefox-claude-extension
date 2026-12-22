@@ -108,6 +108,7 @@ try {
     assert.match(squeezed, /Before *\n?Card title\nBody text of the card\. Light child\nCARD\nDeep button\nfallback text/, JSON.stringify(text));
     assert.match(text, /Closed part\nShut/);
     assert.match(text, /Labelled in the component/);
+    assert.match(text, /Chart label/);
     assert.doesNotMatch(text, /never shown|invisible|no title/);
     assert.equal(text.split('Closed part').length, 2, 'the hidden component must not show');
   });
