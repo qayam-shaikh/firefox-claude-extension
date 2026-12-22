@@ -605,9 +605,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return { url: location.href, title: document.title, text: (document.body ? document.body.innerText : "").slice(0, max) };
   }
 
-  // Runs code in the page's own JS context via wrappedJSObject.eval, which is
-  // not subject to the page's CSP in Firefox. Falls back to an inline <script>
-  // element, which a strict page CSP may block (then we return a clear error).
+  // Runs code in the page's own JS context. A strict page CSP blocks that.
   async function eval_js(p) {
     if (typeof p.code !== "string") throw new Error("eval_js needs a code string.");
     const w = window.wrappedJSObject;

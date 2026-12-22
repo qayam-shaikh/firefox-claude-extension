@@ -25,7 +25,7 @@ All names start with `firefox_`.
 | | `firefox_screenshot` | Takes a picture: visible part, whole page, one area or one item. Can save it as a file |
 | | `firefox_wait_for` | Waits for something to appear |
 | Clicking and typing | `firefox_click` | Clicks, double-clicks or right-clicks |
-| | `firefox_type` | Types into a box |
+| | `firefox_type` | Types into a box, or over what is selected |
 | | `firefox_press_key` | Presses a key or a combination, like Enter or `ctrl+a` |
 | | `firefox_scroll` | Scrolls the page or a box, up, down or sideways |
 | | `firefox_hover` | Points at something, to open a menu |
@@ -200,7 +200,7 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 1. Run `~/Projects/firefox-claude/scripts/disable-trusted-input.sh`
 2. Quit Firefox completely and start it again.
 
-**If port 47829 is taken,** pick another number, for example 47830:
+**If port 47829 is taken,** pick another number, for example 47830. This also works if trusted input is already on.
 
 1. Run `~/Projects/firefox-claude/scripts/enable-trusted-input.sh 47830`
 2. Tell the server the same number:
@@ -225,6 +225,7 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 - Claude can only go to normal web addresses (`http` and `https`).
 - Firefox blocks extensions on its own pages (`about:`) and on addons.mozilla.org.
 - Claude often cannot reach things inside a frame (a page placed inside a page).
+- Some websites don't allow running extra code in their pages. `firefox_eval_js` doesn't work there. The other tools do.
 
 **Clicking and typing (without the extras)**
 - Some sites ignore Claude's clicks and typing. Try an extra.
@@ -232,11 +233,12 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 - Copy and paste keys don't work. Claude reads and types the text instead.
 - Drop-down lists and date, file or colour pickers don't open, and clicking a slider doesn't move it. Claude sets them another way.
 - Ctrl+click and middle-click don't open a new tab. Claude opens the link in a new tab itself.
+- Dragging doesn't select text.
 - Claude can't click or type inside a frame.
 
 **Trusted input**
 - Some kinds of drag and drop still use the normal method.
-- It cannot use Firefox shortcuts like `ctrl+t`. Pasting is blocked.
+- It cannot use Firefox shortcuts like `ctrl+t`. Copy, cut and paste keys are blocked, so your clipboard stays as it is.
 - Only one Claude session can use it at a time.
 
 **Real mouse and keyboard**
