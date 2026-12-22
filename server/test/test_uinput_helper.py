@@ -4,6 +4,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -109,6 +110,42 @@ class HelperTest(unittest.TestCase):
                 self.assertGreaterEqual(time.monotonic() - start, keys * 0.04)
             finally:
                 p.communicate(timeout=10)
+
+    def test_caps_lock_turns_shift_around_for_letters(self):
+        spec = importlib.util.spec_from_file_location("uinput_helper", HELPER)
+        m = importlib.util.module_from_spec(spec)
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(m)
+
+        class Out(m.Output):
+            def __init__(self):
+                super().__init__(False)
+                self.sent = []
+
+            def emit(self, dev, etype, code, value):
+                self.sent.append((etype, code, value))
+
+        def pressed(fn, req):
+            out = Out()
+            fn(out, req)
+            return [c for t, c, v in out.sent if t == EV_KEY and v == 1]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            m.CAPS_LIGHTS = os.path.join(tmp, "*::capslock", "brightness")
+            os.mkdir(os.path.join(tmp, "input1::capslock"))
+            light = os.path.join(tmp, "input1::capslock", "brightness")
+            shift = KEY_LEFTSHIFT
+            for on, typed, letter, big in (("0", [shift, KEY_H, KEY_I, shift, KEY_1], [KEY_I], [shift, KEY_I]),
+                                           ("1", [KEY_H, shift, KEY_I, shift, KEY_1], [shift, KEY_I], [KEY_I])):
+                with open(light, "w") as f:
+                    f.write(on + "\n")
+                self.assertEqual(pressed(m.cmd_type, {"text": "Hi!"}), typed)
+                self.assertEqual(pressed(m.cmd_key, {"combo": "i"}), letter)
+                self.assertEqual(pressed(m.cmd_key, {"combo": "shift+i"}), big)
+                self.assertEqual(pressed(m.cmd_key, {"combo": "ctrl+t"}), [KEY_LEFTCTRL, KEY_T])
+                self.assertEqual(pressed(m.cmd_key, {"combo": "enter"}), [28])
+            os.remove(light)
+            self.assertEqual(pressed(m.cmd_type, {"text": "i"}), [KEY_I])
 
     def test_type_untypable_types_nothing(self):
         r, ev, _ = run([{"id": 1, "cmd": "type", "text": "h\u00e9llo"}])

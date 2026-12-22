@@ -11,6 +11,7 @@ protocol JSON lines.
 {"type":..,"code":..,"value":..}.
 """
 import fcntl
+import glob
 import json
 import os
 import signal
@@ -83,6 +84,7 @@ for _c, _k in zip("zxcvbnm", range(44, 51)):
 _names.update({"-": 12, "=": 13, "[": 26, "]": 27, ";": 39, "'": 40, "`": 41,
                "\\": 43, ",": 51, ".": 52, "/": 53})
 BASE_KEYS = dict(_names)  # characters typed without shift
+LETTERS = {_k for _c, _k in _names.items() if _c.isalpha()}
 SHIFTED = {"!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7",
            "*": "8", "(": "9", ")": "0", "_": "-", "+": "=", "{": "[", "}": "]",
            ":": ";", '"': "'", "~": "`", "|": "\\", "<": ",", ">": ".", "?": "/"}
@@ -102,6 +104,9 @@ for _n in range(1, 11):
     NAMED_KEYS["f%d" % _n] = 58 + _n
 NAMED_KEYS["f11"] = 87
 NAMED_KEYS["f12"] = 88
+
+# One light per keyboard; the desktop keeps them all the same.
+CAPS_LIGHTS = "/sys/class/leds/*::capslock/brightness"
 
 BUTTONS = {"left": BTN_LEFT, "right": BTN_RIGHT, "middle": BTN_MIDDLE}
 
@@ -138,6 +143,18 @@ def char_keys(ch):
     if ch in SHIFTED:
         return BASE_KEYS[SHIFTED[ch]], True
     return None
+
+
+def caps_lock():
+    """Is Caps Lock on? Also False when there is no light to tell."""
+    for path in glob.glob(CAPS_LIGHTS):
+        try:
+            with open(path) as f:
+                if f.read().strip() != "0":
+                    return True
+        except OSError:
+            pass
+    return False
 
 
 # ---------------------------------------------------------------- devices
@@ -219,6 +236,9 @@ class Output:
         now = time.time()
         sec = int(now)
         os.write(fd, struct.pack(EVENT_FMT, sec, int((now - sec) * 1e6), etype, code, value))
+
+    def caps(self):
+        return not self.dry and caps_lock()
 
     def syn(self, dev):
         self.emit(dev, EV_SYN, SYN_REPORT, 0)
@@ -338,6 +358,9 @@ def parse_combo(combo):
 
 def cmd_key(out, req):
     seq = parse_combo(req.get("combo"))
+    # Caps Lock turns shift around for letters, except in shortcuts.
+    if seq[-1] in LETTERS and not set(seq[:-1]) - {KEY_SHIFT} and out.caps():
+        seq = seq[-1:] if len(seq) > 1 else [KEY_SHIFT] + seq
     for k in seq:
         out.key(k, True)
         time.sleep(KEY_HOLD_S)
@@ -363,7 +386,10 @@ def cmd_type(out, req):
         raise ReqError("Cannot type these characters on a US layout: " +
                        ", ".join("%r" % c for c in bad) +
                        " (nothing was typed)")
+    caps = out.caps()
     for code, shift in plan:
+        if caps and code in LETTERS:
+            shift = not shift
         if shift:
             out.key(KEY_SHIFT, True)
             time.sleep(0.005)
