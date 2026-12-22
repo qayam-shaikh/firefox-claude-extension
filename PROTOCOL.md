@@ -65,7 +65,7 @@ Applies to every method unless listed as ungated. A site is the URL's host plus 
 - While asking is on, the tab's exact host (with any `www.`) is pinned into `params.claudeHost`, and `content.js` refuses if the tab has moved: `The tab moved to another site before this could run. Try again.`
 - The call waits up to 22 s for the user. The window stays open. While it is open other calls are refused.
 - After the method, results that carry page content are thrown away if the tab moved to a site that is not allowed. For `navigate`, `go_back`, `go_forward`, `reload` the reply is instead `{url: "<origin>/" or "", title: "", note}`.
-- Grants: "once" lasts for that tab until it leaves the site, at most 1 hour. "Don't allow" lasts 10 minutes. Neither survives an extension restart. "Always" is stored.
+- Grants: "once" lasts for that tab until it leaves the site, at most 1 hour. "Don't allow" lasts 10 minutes. Neither survives an extension restart. "Always" is stored. A redirect to another site counts as leaving. If the tab has left the site before the user answers, "once" grants nothing.
 - Only `approve.html` and `popup.html` can change permissions or settings. No method can.
 
 Errors:
@@ -139,7 +139,7 @@ In a tab that isn't in front, or while another program is in use, Firefox moves 
 | `scroll {tabId?, ref? \| selector?, dy?=600, dx?=0}` (CSS px; positive is down and right; `dy` is 0 if only `dx` is given) | With `ref`/`selector` and no `dy`/`dx`: scrolls the element into view, `{}`. Else sends a `wheel` event and, unless the page cancels it, scrolls: with `ref`/`selector` that element or the nearest ancestor that can move that way, else the page; without, the page, or if it can't move, the scrollable area in the middle of the screen. `{scrolled: {x, y}, note?}` is the distance really moved. `note`: `Nothing moved: there is nothing to scroll further in that direction here.` or `Nothing moved: the page handled the wheel event itself and cancelled scrolling.` | |
 | `select_option {tabId?, ref? \| selector?, value}` | `{}`. `value` matches option value or text | `select_option needs a ref or selector pointing at a <select>.`, `No option with value or label '...'` |
 | `hover {tabId?, ref? \| selector? \| x, y}` | `{}`. Synthetic events | `hover needs a ref, selector, or x and y.` |
-| `drag {tabId?, from: {ref?\|selector?\|x,y}, to: {...}}` | `{}`. Synthetic pointer events, or HTML5 drag events for draggable sources | `drag needs both from and to.` |
+| `drag {tabId?, from: {ref?\|selector?\|x,y}, to: {...}}` | `{note?}`. Synthetic pointer and mouse events: about 6 px, then 8 steps, each to the element under that point, or to the one that captured the pointer. For draggable sources, HTML5 drag events, unless the page cancels `dragstart`. Does not select text. `note`: `The page didn't accept the drop under the end point, so nothing was dropped.` | `drag needs both from and to.` |
 
 ### Keys without trusted input
 
@@ -246,7 +246,7 @@ Right and middle clicks are never trusted: `auto` uses `dom`, and if connected s
 - One session, opened on the first trusted action with dialog handling set to `ignore`, ended when the server exits. A failed connection is not retried for 10 s. Commands time out after 15 s.
 - Every action starts with `bidi_mark`, so all the checks above apply. The server then finds the browsing context holding the marker and sends `input.performActions`.
 - A failure after input started is reported and never repeated.
-- Fallbacks in `auto`: right and middle clicks, covered or off-screen target, native pickers, non-text fields, newlines for a single-line field, hidden tab scrolling, HTML5 drag, paste shortcuts, unknown key or modifier names, control characters.
+- Fallbacks in `auto`: right and middle clicks, covered or off-screen target, native pickers, non-text fields, newlines for a single-line field, hidden tab scrolling, HTML5 drag, copy, cut and paste shortcuts, unknown key or modifier names, control characters.
 - Newlines are typed as Shift+Enter. `submit` presses Enter.
 
 ---

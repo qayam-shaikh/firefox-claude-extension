@@ -53,8 +53,8 @@ test('both parsers accept the same key and modifier names', () => {
     assert.doesNotThrow(() => keyActions(name), name);
     assert.doesNotThrow(() => parse(name), name);
     for (const mod of ['ctrl', 'CONTROL', 'shift', 'Alt', 'meta', 'super', 'cmd']) {
-      // Paste combos parse, and are then refused on purpose.
-      try { keyActions(`${mod}+${name}`); } catch (e) { assert.match(e.message, /Pasting is blocked/, `${mod}+${name}`); }
+      // Clipboard combos parse, and are then refused on purpose.
+      try { keyActions(`${mod}+${name}`); } catch (e) { assert.match(e.message, /Pasting is blocked|Copy and cut are blocked/, `${mod}+${name}`); }
       assert.doesNotThrow(() => parse(`${mod}+${name}`), `${mod}+${name}`);
     }
   }
@@ -146,6 +146,29 @@ test('trusted press_key: repeat is one action list; refusals send nothing', asyn
   await assert.rejects(run('press_key', { key: 'ctrl+v', mode: 'trusted' }), /clipboard/);
   await assert.rejects(run('press_key', { key: 'Banana', mode: 'trusted' }), /Unknown key/);
   assert.equal(performed().length, 1);
+});
+
+const COPY_OR_CUT = ['ctrl+c', 'ctrl+x', 'CTRL+C', 'control+X', 'meta+c', 'meta+x', 'cmd+c', 'super+x', 'ctrl+Insert', 'meta+insert',
+  'shift+Delete', 'shift+del', 'meta+shift+Delete'];
+
+test('keyActions refuses copy and cut, and nothing that only looks like them', () => {
+  for (const combo of COPY_OR_CUT) assert.throws(() => keyActions(combo), /^Error: Copy and cut are blocked so the user's clipboard is not overwritten\.$/, combo);
+  for (const combo of ['c', 'x', 'shift+c', 'alt+x', 'ctrl+shift+c', 'ctrl+shift+x', 'ctrl+alt+c', 'meta+shift+c', 'Insert', 'alt+Insert',
+    'Delete', 'ctrl+Delete', 'ctrl+shift+Delete', 'alt+shift+Delete', 'ctrl+a', 'ctrl+z']) {
+    assert.doesNotThrow(() => keyActions(combo), combo);
+  }
+});
+
+test('copy and cut: trusted refuses, auto only tells the page', async () => {
+  const { run, performed, calls } = setup();
+  for (const key of ['ctrl+c', 'shift+Delete']) {
+    await assert.rejects(run('press_key', { key, mode: 'trusted' }), /Copy and cut are blocked.*Use mode "dom" or "auto"/);
+    const r = await run('press_key', { key });
+    assert.equal(r.mode, 'dom');
+    assert.match(r.note, /clipboard is not overwritten/);
+  }
+  assert.deepEqual(performed(), []);
+  assert.deepEqual(calls.map((c) => c.method), ['press_key', 'press_key']);
 });
 
 test('trusted scroll: dx alone does not scroll down, dy alone keeps dx at 0', async () => {

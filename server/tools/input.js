@@ -47,6 +47,13 @@ export function keyActions(combo, repeat = 1) {
     || (value === KEYS.insert && mods.includes(MODIFIERS.shift));
   // A real paste would put whatever the user last copied into the page.
   if (paste) throw new NotTrustable("Pasting is blocked because it would hand the user's clipboard to the page. Use firefox_type instead.");
+  // A real copy or cut would replace it: ctrl/meta+c, +x, +Insert, and shift+Delete.
+  const ctrl = mods.includes(MODIFIERS.ctrl) || mods.includes(MODIFIERS.meta);
+  const shift = mods.includes(MODIFIERS.shift);
+  const alt = mods.includes(MODIFIERS.alt);
+  const copy = (ctrl && !shift && !alt && (['c', 'x'].includes(value.toLowerCase()) || value === KEYS.insert))
+    || (shift && !alt && !mods.includes(MODIFIERS.ctrl) && value === KEYS.delete);
+  if (copy) throw new NotTrustable("Copy and cut are blocked so the user's clipboard is not overwritten.");
   return withKeys(mods, value, repeat);
 }
 

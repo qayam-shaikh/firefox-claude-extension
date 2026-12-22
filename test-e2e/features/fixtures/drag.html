@@ -1,0 +1,136 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Drag like a hand</title>
+<style>
+  body { margin: 0; font: 14px/20px monospace; user-select: none; }
+  .track { position: relative; width: 420px; height: 24px; margin: 6px 10px; background: #ddd; }
+  .thumb { position: absolute; left: 0; top: 0; width: 20px; height: 24px; background: #36c; display: block; }
+  .row { display: flex; gap: 40px; margin: 6px 10px; align-items: flex-start; }
+  ul { list-style: none; margin: 0; padding: 4px; width: 140px; min-height: 90px; background: #eee; }
+  li { height: 24px; margin: 2px 0; background: #fc6; }
+  #way { width: 60px; height: 90px; background: #cfc; }
+</style>
+
+<div class="track" id="docTrack"><div class="thumb" id="docThumb"></div></div>
+<div class="track" id="capTrack"><div class="thumb" id="capThumb"></div></div>
+<div class="track" id="imgTrack"><img class="thumb" id="imgThumb" alt="handle" src="data:image/gif;base64,R0lGODlhAQABAIAAADNmzAAAACwAAAAAAQABAAACAkQBADs="></div>
+
+<div class="row">
+  <ul id="sort"><li id="s1">one</li><li id="s2">two</li><li id="s3">three</li><li id="s4">four</li></ul>
+  <ul id="left"><li id="card" draggable="true">card</li><li id="plain" draggable="true">plain</li></ul>
+  <div id="way">on the way</div>
+  <ul id="right"></ul>
+  <ul id="refuse"></ul>
+</div>
+<div id="host" style="margin: 6px 10px; width: 420px"></div>
+
+<script>
+  const state = { doc: {}, cap: {}, img: {}, sort: {}, dnd: [], shadow: [] };
+  const $ = (id) => document.getElementById(id);
+  const place = (thumb, track, clientX) => {
+    const r = track.getBoundingClientRect();
+    const left = Math.max(0, Math.min(r.width - 20, clientX - r.left - 10));
+    thumb.style.left = left + 'px';
+    return Math.round(left / (r.width - 20) * 100);
+  };
+
+  // jQuery UI / hand-written slider: press on the handle, move and release on document.
+  function documentSlider(name, thumb, track) {
+    const s = state[name];
+    thumb.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      Object.assign(s, { down: true, moves: 0, buttons: [], moved: 0 });
+      const move = (ev) => {
+        s.moves++;
+        s.buttons.push(ev.buttons);
+        s.moved += ev.movementX;
+        s.value = place(thumb, track, ev.clientX);
+      };
+      const up = () => {
+        s.down = false;
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+  }
+  documentSlider('doc', $('docThumb'), $('docTrack'));
+  documentSlider('img', $('imgThumb'), $('imgTrack'));
+  $('imgThumb').ondragstart = () => false;
+  $('imgThumb').addEventListener('pointercancel', () => { state.img.cancelled = true; });
+
+  // Modern slider: captures the pointer and only listens on the handle.
+  const cap = $('capThumb');
+  const realCapture = Element.prototype.setPointerCapture;
+  cap.addEventListener('pointerdown', (e) => {
+    cap.setPointerCapture(e.pointerId);
+    Object.assign(state.cap, { down: true, moves: 0, captured: cap.hasPointerCapture(e.pointerId) });
+  });
+  cap.addEventListener('pointermove', (e) => {
+    if (!state.cap.down) return;
+    state.cap.moves++;
+    state.cap.value = place(cap, $('capTrack'), e.clientX);
+  });
+  cap.addEventListener('pointerup', (e) => {
+    cap.releasePointerCapture(e.pointerId);
+    state.cap.down = false;
+  });
+
+  // dnd-kit / SortableJS style: nothing until the pointer has gone 5px, the move that
+  // starts the drag does nothing else, and the place is found with elementFromPoint.
+  $('sort').addEventListener('pointerdown', (e) => {
+    const item = e.target.closest('li');
+    if (!item) return;
+    let active = false;
+    state.sort.down = true;
+    const move = (ev) => {
+      if (!active) {
+        active = Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= 5;
+        return;
+      }
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#sort li');
+      if (!over || over === item) return;
+      // The dragged item takes the place of the one it is over.
+      over[item.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before'](item);
+    };
+    const up = () => {
+      state.sort.down = false;
+      state.sort.order = [...$('sort').children].map((li) => li.id).join(' ');
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  });
+
+  // Native HTML5 drag and drop.
+  const note = (type, e) => state.dnd.push({ type, at: e.currentTarget.id, effect: e.dataTransfer.dropEffect });
+  $('card').addEventListener('dragstart', (e) => {
+    note('dragstart', e);
+    e.dataTransfer.setData('text/plain', 'card');
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  $('card').addEventListener('dragend', (e) => note('dragend', e));
+  // Most pages never set effectAllowed.
+  $('plain').addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'plain'));
+  for (const id of ['way', 'right', 'refuse']) {
+    for (const type of ['dragenter', 'dragover', 'dragleave', 'drop']) {
+      $(id).addEventListener(type, (e) => {
+        note(type, e);
+        if (id !== 'right') return;
+        if (type === 'dragover' || type === 'drop') e.preventDefault();
+        if (type === 'drop') $(id).append($(e.dataTransfer.getData('text/plain')));
+      });
+    }
+  }
+
+  // Cells inside an open shadow root that react to whatever the pointer is over.
+  const root = $('host').attachShadow({ mode: 'open' });
+  root.innerHTML = '<div style="display:flex">' + Array.from({ length: 6 }, (_, i) =>
+    `<span id="c${i}" style="width:70px;height:24px;background:#${i % 2 ? 'bbb' : 'ddd'}">${i}</span>`).join('') + '</div>';
+  for (const cell of root.querySelectorAll('span')) {
+    cell.addEventListener('pointermove', (e) => { if (e.buttons === 1) state.shadow.push('move ' + cell.id); });
+    cell.addEventListener('pointerenter', (e) => { if (e.buttons === 1) state.shadow.push('enter ' + cell.id); });
+  }
+</script>
