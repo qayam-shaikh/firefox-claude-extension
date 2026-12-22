@@ -94,8 +94,59 @@ const important = [
   }],
 ];
 
+// Editors with their own text (fixtures/editors.js).
+const reset = (id, text = '') => js(`editors['${id}'].reset(${JSON.stringify(text)})`);
+const text = (id) => js(`editors['${id}'].text()`);
+const CODE = 'function f() {\n  return "(";\n}';
+const editors = [
+  ['an editor that reads the selection in a timer gets the text at the end', async () => {
+    await reset('late', 'first');
+    await type('#late', ' last');
+    assert.equal(await text('late'), 'first last');
+    await type('#late', 'new', { clear: true });
+    assert.equal(await text('late'), 'new');
+  }],
+  ['an editor that redraws in a timer gets the text once', async () => {
+    await reset('redraw', 'old');
+    await type('#redraw', 'new', { clear: true });
+    await type('#redraw', ' more');
+    assert.equal(await text('redraw'), 'new more');
+    await type('#redraw', 'a\nb', { clear: true });
+    assert.equal(await text('redraw'), 'a\nb');
+    assert.equal(await js('editors.redraw.broken()'), 0);
+  }],
+  ['code editors: clear replaces, a ref appends at the end', async () => {
+    for (const [id, target] of [['cm', '#cm textarea'], ['cm', '#cm pre'], ['own-code', '#own-code textarea']]) {
+      await reset(id, 'old\ntext');
+      await type(target, CODE, { clear: true });
+      assert.equal(await text(id), CODE, target);
+      await reset(id, 'start');
+      await type(target, ' // hi');
+      assert.equal(await text(id), 'start // hi', target);
+      await tool('type', { tabId, text: '!', mode: 'dom' });
+      assert.equal(await text(id), 'start // hi!', `${target}, at the caret`);
+      await type(target, '', { clear: true });
+      assert.equal(await text(id), '', target);
+    }
+  }],
+  ['a date segment takes digits', async () => {
+    await reset('day');
+    await type('#day', '22');
+    assert.equal(await text('day'), '22');
+    await type('#day', '7', { clear: true });
+    assert.equal(await text('day'), '07');
+  }],
+  ['a field that resets itself after getting the focus keeps the text', async () => {
+    await reset('picker');
+    await type('#picker', '2025-03-15');
+    await sleep(100);
+    assert.equal(await text('picker'), '2025-03-15');
+  }],
+];
+
 try {
   await open();
+  for (const [name, fn] of editors) await check(name, fn);
   for (const [name, fn] of important) await check(name, fn);
 
   await check('a keydown handler that does not cancel: one submit', async () => {
@@ -216,7 +267,7 @@ try {
     assert.equal((await tool('list_tabs')).find((t) => t.active).tabId, front);
     while (!await js('document.hidden')) await sleep(100);
   });
-  for (const [name, fn] of important) await check(`in the background: ${name}`, fn);
+  for (const [name, fn] of [...important, ...editors]) await check(`in the background: ${name}`, fn);
   // A tab that was never in front has had no caret anywhere.
   await open();
   await tool('activate_tab', { tabId: front });

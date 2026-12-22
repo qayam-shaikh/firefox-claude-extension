@@ -97,6 +97,44 @@ try {
     eq(await js('ce.textContent'), 'new words');
     eq((await set('#ce', '')).value.trim(), '');
   });
+  // Editors with their own text (fixtures/editors.js), in front and then in a background tab.
+  const editorChecks = async (where) => {
+    const own = (id) => js(`editors['${id}'].text()`);
+    const reset = (id, text = '') => js(`editors['${id}'].reset(${JSON.stringify(text)}); document.activeElement.blur()`);
+    const press = (key) => h.tool('press_key', { tabId, key, mode: 'dom' });
+    await check(`${where}editors that insert by themselves get the text once, and keep it`, async () => {
+      for (const id of ['late', 'redraw']) {
+        await reset(id, 'old');
+        eq((await set(`#${id}`, 'new')).value.trim(), 'new');
+        await press('z');
+        await sleep(100);
+        eq(await own(id), 'newz');
+      }
+      eq(await js('editors.redraw.broken()'), 0);
+    });
+    await check(`${where}code editors are replaced, not added to`, async () => {
+      for (const [id, target] of [['cm', '#cm textarea'], ['cm', '#cm'], ['own-code', '#own-code textarea']]) {
+        await reset(id, 'old text');
+        eq((await set(target, 'a(\n  b')).type, 'code editor');
+        eq(await own(id), 'a(\n  b');
+        await set(target, '');
+        eq(await own(id), '');
+      }
+    });
+    await check(`${where}a date segment`, async () => {
+      await reset('day');
+      eq(await set('#day', '22'), { type: 'spinbutton', value: '22' });
+      eq((await set('#day', '7')).value, '07');
+      await press('3'); // the page's own digits, not only what is drawn
+      eq(await own('day'), '73');
+    });
+  };
+  await editorChecks('');
+  const front = (await h.tool('new_tab', { url: `http://127.0.0.1:${httpPort}/bidi2.html` })).tabId;
+  while (!await js('document.hidden')) await sleep(100);
+  await editorChecks('in the background: ');
+  await h.tool('activate_tab', { tabId });
+
   await check('refuses disabled, readonly, file, button, missing', async () => {
     await fails(set('#dis', 'x'), /disabled/);
     await fails(set('#ro', 'x'), /read-only/);
