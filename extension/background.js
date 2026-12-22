@@ -154,10 +154,32 @@ async function urlTitle(tabId) {
   return { url: t.url, title: t.title };
 }
 
-// Inject content.js (it guards against double injection), then each of extraFiles, and
-// send a command. Extra files are injected on every call: they must be safe to run twice.
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+let sendCount = 0;
+const heard = new Set(); // commands that content.js said it got
+
+const pageGone = (message, reached) => Object.assign(new Error(message), { pageGone: true, reached });
+
+// Send a command to the page. It can be replaced under our feet, right after a navigation
+// above all, so try again where that can do no harm: nothing got the command, or it only reads.
 async function page(params, cmd, extraFiles = []) {
   const tabId = await resolveTabId(params);
+  for (let left = 3; ; left--) {
+    try {
+      return await sendToPage(tabId, params, cmd, extraFiles);
+    } catch (e) {
+      if (!e.pageGone) throw e;
+      if (left && (!e.reached || cmd === "snapshot" || cmd === "get_text")) { await pause(300); continue; }
+      // A click/Enter that navigates away can unload the page before it replies.
+      if (e.reached && ["click", "type", "press_key"].includes(cmd)) return { navigated: true };
+      throw e;
+    }
+  }
+}
+
+// Inject content.js (it guards against double injection), then each of extraFiles, and
+// send the command. Extra files are injected on every call: they must be safe to run twice.
+async function sendToPage(tabId, params, cmd, extraFiles) {
   const tab = await getTab(tabId);
   if (!/^(https?|file|ftp):/i.test(tab.url || "") && tab.url !== "about:blank") {
     throw new Error("Cannot control this page (" + (tab.url || "unknown") + "). Firefox blocks extensions on about:, addons and other privileged pages. Navigate to a normal web page first.");
@@ -167,17 +189,18 @@ async function page(params, cmd, extraFiles = []) {
       await browser.tabs.executeScript(tabId, { file, runAt: "document_idle" });
     }
   } catch (e) {
-    throw new Error("Could not inject into the page: " + e.message);
+    throw pageGone("Could not inject into the page: " + e.message, false);
   }
-  let res;
+  const id = ++sendCount;
+  let res, why = "";
   try {
-    res = await browser.tabs.sendMessage(tabId, { cmd, params });
+    res = await browser.tabs.sendMessage(tabId, { cmd, params, id });
   } catch (e) {
-    // A click/Enter that navigates away can unload the page before it replies.
-    if (["click", "type", "press_key"].includes(cmd)) return { navigated: true };
-    throw new Error("The page did not respond (" + e.message + "). It may still be loading; try again.");
+    why = " (" + e.message + ")";
   }
-  if (!res) throw new Error("The page did not respond. It may still be loading; try again.");
+  const reached = heard.delete(id);
+  // No answer at all: the page went away, or a new one is there that has no content.js yet.
+  if (!res) throw pageGone("The page did not respond" + why + ". It may still be loading; try again.", reached);
   if (!res.ok) throw new Error(res.error);
   return res.data;
 }
@@ -253,7 +276,25 @@ const methods = {
     return page({ ...p, tabId: tab.id }, "scroll");
   },
   select_option: (p) => page(p, "select_option"),
-  wait_for: (p) => page(p, "wait_for"),
+  // Asked again from here: that outlives a page change, and these timers aren't slowed
+  // down in a background tab.
+  async wait_for(p) {
+    const end = Date.now() + (p.timeoutMs || 10000);
+    for (;;) {
+      let lost = null;
+      try {
+        if ((await page(p, "wait_for")).found) return { found: true };
+      } catch (e) {
+        if (!e.pageGone) throw e;
+        lost = e;
+      }
+      if (Date.now() >= end) {
+        if (lost) throw lost;
+        return { found: false };
+      }
+      await pause(200);
+    }
+  },
   eval_js: (p) => page(p, "eval_js"),
   async pointer_target(params) {
     const tabId = await resolveTabId(params);
@@ -288,6 +329,7 @@ const methods = {
 };
 
 browser.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.claudeHeard) heard.add(msg.claudeHeard);
   if (msg && msg.type === "popup_status") return Promise.resolve({ connected: connected(), port });
   if (msg && msg.type === "popup_reconnect") {
     return browser.storage.local.set({ port: msg.port }).then(() => { reconnectNow(msg.port); return {}; });

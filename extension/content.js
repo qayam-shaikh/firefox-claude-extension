@@ -771,20 +771,11 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return {};
   }
 
-  async function wait_for(p) {
+  // One look: background.js asks again and again, so a page change doesn't end the wait.
+  function wait_for(p) {
     if (!p.selector && !p.text) throw new Error("wait_for needs a selector or text.");
-    const end = Date.now() + (p.timeoutMs || 10000);
-    do {
-      let found = false;
-      if (p.selector) {
-        try { found = !!document.querySelector(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
-      } else {
-        found = document.body && document.body.innerText.includes(p.text);
-      }
-      if (found) return { found: true };
-      await sleep(200);
-    } while (Date.now() < end);
-    return { found: false };
+    if (!p.selector) return { found: !!document.body && document.body.innerText.includes(p.text) };
+    try { return { found: !!document.querySelector(p.selector) }; } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
   }
 
   function get_text(p) {
@@ -919,6 +910,8 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     if (typeof host === "string" && host !== location.host) {
       return Promise.resolve({ ok: false, error: "The tab moved to another site before this could run. Try again." });
     }
+    // Tells background.js that the command has arrived: sending it again could now do it twice.
+    if (msg.id) browser.runtime.sendMessage({ claudeHeard: msg.id }).catch(() => {});
     return (async () => {
       try { return { ok: true, data: await h(msg.params || {}) }; }
       catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
