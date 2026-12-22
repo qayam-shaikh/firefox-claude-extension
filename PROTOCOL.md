@@ -111,6 +111,8 @@ Methods that run code in the page can also return:
 
 For `click`, `type`, `press_key`: if the page unloads before replying, the result is `{navigated: true}`.
 
+In a tab that isn't in front, or while another program is in use, Firefox moves the focus without telling the page. The extension then sends `blur`, `focusout`, `focus` and `focusin` itself; `change` follows for an edited field.
+
 ## Methods: tabs and navigation
 
 | Method and params | Result | Own errors |
@@ -131,13 +133,54 @@ For `click`, `type`, `press_key`: if the page unloads before replying, the resul
 | `snapshot {tabId?, maxItems?=300}` | `{url, title, elements: [{ref, role, tag, name, value?, href?}]}`. Visible interactive elements. Password values are left out | |
 | `eval_js {tabId?, code}` | `{result}` (page context, JSON; promises awaited) | `eval_js needs a code string.`, `The page's Content Security Policy blocked ...`, `Page code failed: ...` |
 | `wait_for {tabId?, selector? \| text?, timeoutMs?=10000}` | `{found}`. A wait near or over 30 s hits the call timeout | `wait_for needs a selector or text.` |
-| `click {tabId?, ref? \| selector? \| x, y}` | `{}`. Synthetic mouse events and `.click()` | `click needs a ref, selector, or x and y.`, `No element at coordinates x,y` |
+| `click {tabId?, ref? \| selector? \| x, y, button?="left"\|"right"\|"middle", count?=1 (1 to 3), modifiers?=[] (ctrl, shift, alt, meta)}` | `{note?}`. Synthetic pointer and mouse events in Firefox's order, plus focus, caret and word (2) or paragraph (3) selection. Right sends `contextmenu`; right and middle send `auxclick`. A left click with ctrl, meta or shift on a link does not follow it. See "Notes without trusted input" | `click needs a ref, selector, or x and y.`, `No element at coordinates x,y`, `button must be left, right or middle.`, `count must be 1, 2 or 3.`, `modifiers may only contain ctrl, shift, alt and meta.` |
 | `type {tabId?, ref? \| selector?, text, clear?=false, submit?=false}` | `{}`. Sets the value, fires `input`/`change`. `submit` sends Enter and `form.requestSubmit()` | `type needs a text string.`, `No element to type into. ...`, `That element is not a text field.` |
-| `press_key {tabId?, key}` | `{}`. Synthetic keydown/keypress/keyup on the focused element; `key` is used as given (no combinations) | `press_key needs a key.` |
-| `scroll {tabId?, ref? \| selector? \| dy?=600}` | `{}` | |
+| `press_key {tabId?, key, repeat?=1 (1 to 100)}` | `{note?}`. `key` is one character or a key name, with optional `ctrl+`, `shift+`, `alt+`, `meta+`. Sends key events to the focused element and, unless the page cancels them, does the key's usual job (see "Keys without trusted input") | `press_key needs a key.`, `repeat must be a whole number from 1 to 100.`, `Unknown modifier "<x>". Use ctrl, shift, alt or meta.`, `Unknown key "<x>". Use a single character or a name like Enter, Escape, Tab, ArrowDown, F5.` |
+| `scroll {tabId?, ref? \| selector?, dy?=600, dx?=0}` (CSS px; positive is down and right; `dy` is 0 if only `dx` is given) | With `ref`/`selector` and no `dy`/`dx`: scrolls the element into view, `{}`. Else sends a `wheel` event and, unless the page cancels it, scrolls: with `ref`/`selector` that element or the nearest ancestor that can move that way, else the page; without, the page, or if it can't move, the scrollable area in the middle of the screen. `{scrolled: {x, y}, note?}` is the distance really moved. `note`: `Nothing moved: there is nothing to scroll further in that direction here.` or `Nothing moved: the page handled the wheel event itself and cancelled scrolling.` | |
 | `select_option {tabId?, ref? \| selector?, value}` | `{}`. `value` matches option value or text | `select_option needs a ref or selector pointing at a <select>.`, `No option with value or label '...'` |
 | `hover {tabId?, ref? \| selector? \| x, y}` | `{}`. Synthetic events | `hover needs a ref, selector, or x and y.` |
 | `drag {tabId?, from: {ref?\|selector?\|x,y}, to: {...}}` | `{}`. Synthetic pointer events, or HTML5 drag events for draggable sources | `drag needs both from and to.` |
+
+### Keys without trusted input
+
+`features/keys.content.js` sends keydown, keypress (Enter and typed characters) and keyup, and performs the default action itself. A link followed with Enter is left to Firefox.
+
+| Key | Usual job done |
+|---|---|
+| A character, space | Typed into a text field or editable area. Space also presses a button, checkbox or radio, else scrolls |
+| Enter | New line in a textarea or editable area, presses a button, follows a link, sends a form from a one-line field |
+| Tab, shift+Tab | Moves the focus |
+| Backspace, Delete | Deletes; with ctrl, a word |
+| Arrows, Home, End, PageUp, PageDown | Moves the caret; changes a `<select>`, radio, slider or number field (arrows only for number); else scrolls |
+| Escape | Closes a popover or modal dialog, clears a search field |
+| ctrl+a, meta+a | Selects all |
+| ctrl+z, ctrl+shift+z | Undo, redo in a text field or editable area |
+
+### Notes without trusted input
+
+`click`:
+
+- `The element is disabled, so the click did nothing.`
+- `A synthetic middle click does not open a new tab or window. Use firefox_new_tab with <url>` (also `modified click`)
+- `The page received the right click, but Firefox's own context menu does not open in this mode.`
+- `This link opens in a new tab. Check firefox_list_tabs; if Firefox blocked it, use firefox_new_tab with <url>`
+- `The click landed on a frame; this mode can't reach the elements inside it.`
+- `A synthetic click can't open the dropdown; use firefox_select_option.`
+- `A synthetic click can't open the native picker.`
+- `A synthetic click does not move a slider; use firefox_press_key with the arrow keys.`
+
+`press_key`:
+
+- `The page received <combo>, but the browser's own action for it does not run in this mode.` For shortcuts with a substitute it ends `...in this mode: <what to use>.` (ctrl+t, ctrl+w, reload, back and forward, tab switching, ctrl+l, copy and paste keys)
+- `The focus is inside a frame, which this mode can't send keys into. Nothing was pressed.`
+- `The field is read-only or disabled, so nothing was deleted.` / `... so nothing was typed.`
+- `This field type has no caret access, so one character was deleted instead of a word.`
+- `This field type gives no access to the caret, so it was not moved.`
+- `Firefox did not insert the text. Use firefox_type instead.`
+- `A synthetic key press can't open the dropdown; use firefox_select_option.` / `... can't search a dropdown; use firefox_select_option.`
+- `A synthetic key press can't open the native picker.`
+- `A synthetic key press can't edit a date or time field; use firefox_type.`
+- `A synthetic key press does not open a new tab or window; use firefox_new_tab with <url>`
 
 ## Methods: forms and upload
 
@@ -195,13 +238,15 @@ GIF tools (server only): `gif_start {tabId?, maxWidth?=800 (100 to 1600)}`, `gif
 - `trusted`: trusted or an error.
 - `dom`: synthetic.
 
-The result has `mode`, and `note` when `auto` fell back. `scroll` with a `ref`/`selector` and no `dy` always uses `dom`.
+The result has `mode`. A `dom` result also has the method's own fields; its `note` includes why `auto` fell back, when there is a reason to give. A `trusted` result is only `{mode}` (no `scrolled`, no notes). `scroll` with a `ref`/`selector` and no `dy`/`dx` always uses `dom`.
+
+Right and middle clicks are never trusted: `auto` uses `dom`, and if connected says why in `note`; `trusted` fails with `A trusted right click would open Firefox's own menu on screen. Use mode "dom" or "auto".` or `A trusted middle click would paste the user's selected text into the page. Use mode "dom" or "auto".`
 
 - Server connects to `ws://127.0.0.1:47829/session` (env `FIREFOX_CLAUDE_BIDI_PORT`). Firefox listens there only if started with `--remote-debugging-port` (`scripts/enable-trusted-input.sh [port]`).
 - One session, opened on the first trusted action with dialog handling set to `ignore`, ended when the server exits. A failed connection is not retried for 10 s. Commands time out after 15 s.
 - Every action starts with `bidi_mark`, so all the checks above apply. The server then finds the browsing context holding the marker and sends `input.performActions`.
 - A failure after input started is reported and never repeated.
-- Fallbacks in `auto`: covered or off-screen target, native pickers, non-text fields, hidden tab scrolling, HTML5 drag, paste shortcuts, control characters.
+- Fallbacks in `auto`: right and middle clicks, covered or off-screen target, native pickers, non-text fields, newlines for a single-line field, hidden tab scrolling, HTML5 drag, paste shortcuts, unknown key or modifier names, control characters.
 - Newlines are typed as Shift+Enter. `submit` presses Enter.
 
 ---

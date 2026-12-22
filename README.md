@@ -24,10 +24,10 @@ All names start with `firefox_`.
 | | `firefox_snapshot` | Lists buttons, links and boxes, each with a short code |
 | | `firefox_screenshot` | Takes a picture: visible part, whole page, one area or one item. Can save it as a file |
 | | `firefox_wait_for` | Waits for something to appear |
-| Clicking and typing | `firefox_click` | Clicks |
+| Clicking and typing | `firefox_click` | Clicks, double-clicks or right-clicks |
 | | `firefox_type` | Types into a box |
-| | `firefox_press_key` | Presses a key |
-| | `firefox_scroll` | Scrolls |
+| | `firefox_press_key` | Presses a key or a combination, like Enter or `ctrl+a` |
+| | `firefox_scroll` | Scrolls the page or a box, up, down or sideways |
 | | `firefox_hover` | Points at something, to open a menu |
 | | `firefox_drag` | Drags something |
 | Forms and files | `firefox_form_input` | Sets one box, tick or list |
@@ -227,8 +227,11 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 
 **Clicking and typing (without the extras)**
 - Some sites ignore Claude's clicks and typing. Try an extra.
-- Key combinations like `ctrl+a` do not work.
-- A pressed key may not do its usual job. For example, Enter may not send a form.
+- Firefox's own shortcuts (like `ctrl+t`) and right-click menu don't work. Claude has its own tools for most shortcuts.
+- Copy and paste keys don't work. Claude reads and types the text instead.
+- Drop-down lists and date, file or colour pickers don't open, and clicking a slider doesn't move it. Claude sets them another way.
+- Ctrl+click and middle-click don't open a new tab. Claude opens the link in a new tab itself.
+- Claude can't click or type inside a frame.
 
 **Trusted input**
 - Some kinds of drag and drop still use the normal method.
@@ -284,7 +287,7 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 | "Cannot control this page" | Go to a normal web page. |
 | "Permission check isn't loaded" | Reload the extension. Restart Claude Code. |
 | Claude cannot find an item | Ask it to take a new snapshot. |
-| A click or typing does nothing | Ask Claude to check for pop-ups. Or use an extra. |
+| A click, key or typing does nothing | Ask Claude why, and to check for pop-ups. Or use an extra. |
 | "Firefox isn't visible under the cursor" | Bring the Firefox window to the front. |
 | "No access to /dev/uinput" | Do the turn-on steps for Extra 1. |
 | "Trusted input is taken" | Close the other program or session, or restart Firefox. |
@@ -309,6 +312,7 @@ Details: [PROTOCOL.md](PROTOCOL.md).
 | `server/test/` | Unit tests |
 | `extension/background.js`, `extension/content.js` | Core of the extension |
 | `extension/features/` | One file (or pair) per feature |
+| `extension/features/keys.content.js` | What each pressed key does |
 | `extension/popup.*`, `extension/approve.*` | The icon's menu and the permission window |
 | `extension/config.js` | Default settings |
 | `scripts/` | Setup, signing, packaging (`build.sh` makes an unsigned one) |
