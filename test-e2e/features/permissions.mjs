@@ -431,16 +431,17 @@ try {
     await fails('new_tab', { url: `${named('second')}/` }, /Nothing else runs/);
     assert.equal(await drive('bg', 'questions'), 1);
     await answer('once');
-    const ids = (await Promise.all(calls)).map((r) => r.tabId);
-    for (const id of ids) await at(id, `${site}/`);
-    // Both tabs load the page, but only one of them may be read.
-    const status = [];
-    for (const id of ids) {
-      await J('activate_tab', { tabId: id });
-      status.push((await J('site_permissions', {})).status);
-    }
-    assert.deepEqual(status.sort(), ['allowed_once', 'not_allowed_yet']);
-    for (const id of ids) await J('close_tab', { tabId: id });
+    // That was for one new tab, so the other call asks before it loads anything.
+    while ((await drive('approve', 'state').catch(() => null))?.host !== host(site)) await sleep(100);
+    await answer('deny');
+    const ended = await Promise.allSettled(calls);
+    assert.deepEqual(ended.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    const { tabId } = ended.find((r) => r.status === 'fulfilled').value;
+    await at(tabId, `${site}/`);
+    await J('activate_tab', { tabId });
+    assert.equal((await J('site_permissions', {})).status, 'allowed_once');
+    assert.equal((await J('list_tabs', {})).filter((t) => t.url.startsWith(site)).length, 1);
+    await J('close_tab', { tabId });
   });
 
   await check('the tab is closed while the question is open', async () => {
