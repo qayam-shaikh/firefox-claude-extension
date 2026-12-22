@@ -95,23 +95,40 @@ export async function resolvePath(custom, { date, home } = {}) {
   return file;
 }
 
-/** Decode, crop/pad to the first frame's size, and mark. */
-function pixels(frame, size) {
-  const img = PNG.sync.read(frame.png);
-  const width = size?.width ?? img.width;
-  const height = size?.height ?? img.height;
-  let rgba = img.data;
-  if (img.width !== width || img.height !== height) {
-    // The window was resized or zoomed during the recording.
-    rgba = Buffer.alloc(width * height * 4, 255);
-    for (let y = 0; y < Math.min(height, img.height); y++) {
-      img.data.copy(rgba, y * width * 4, y * img.width * 4, (y * img.width + Math.min(width, img.width)) * 4);
+/** The picture `fit` times as large, at (left, top) on a white one of width x height. */
+function scaled(img, width, height, fit, left, top) {
+  const out = Buffer.alloc(width * height * 4, 255);
+  const clamp = (v, max) => Math.min(max, Math.max(0, v));
+  const right = Math.min(width, Math.round(left + img.width * fit));
+  const bottom = Math.min(height, Math.round(top + img.height * fit));
+  for (let y = Math.round(top); y < bottom; y++) {
+    const sy = clamp((y + 0.5 - top) / fit - 0.5, img.height - 1);
+    const y0 = Math.floor(sy) * img.width, y1 = Math.ceil(sy) * img.width, fy = sy % 1;
+    for (let x = Math.round(left); x < right; x++) {
+      const sx = clamp((x + 0.5 - left) / fit - 0.5, img.width - 1);
+      const x0 = Math.floor(sx), x1 = Math.ceil(sx), fx = sx % 1;
+      for (let c = 0; c < 3; c++) {
+        const at = (row, col) => img.data[(row + col) * 4 + c];
+        out[(y * width + x) * 4 + c] = (at(y0, x0) * (1 - fx) + at(y0, x1) * fx) * (1 - fy) + (at(y1, x0) * (1 - fx) + at(y1, x1) * fx) * fy;
+      }
     }
   }
+  return out;
+}
+
+/** Decode, scale to fit the first frame if the window or the zoom changed since, and mark. */
+export function pixels(frame, size) {
+  const img = PNG.sync.read(frame.png);
+  const { width, height } = size ?? img;
+  const fit = Math.min(width / img.width, height / img.height);
+  const left = (width - img.width * fit) / 2;
+  const top = (height - img.height * fit) / 2;
+  const same = img.width === width && img.height === height;
+  const rgba = same ? img.data : scaled(img, width, height, fit, left, top);
   const m = frame.marker;
   if (m) {
-    const scale = m.viewportWidth ? img.width / m.viewportWidth : 1;
-    drawRing(rgba, width, height, m.x * scale, m.y * scale);
+    const scale = (m.viewportWidth ? img.width / m.viewportWidth : 1) * fit;
+    drawRing(rgba, width, height, left + m.x * scale, top + m.y * scale);
   }
   return { rgba, width, height };
 }

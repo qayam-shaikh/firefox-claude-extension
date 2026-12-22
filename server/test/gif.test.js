@@ -9,7 +9,7 @@ import { PNG } from 'pngjs';
 import { z } from 'zod';
 import register, {
   LAST_DELAY_MS, MAX_DELAY_MS, MIN_DELAY_MS, addFrame, createRecording, defaultPath, drawRing,
-  frameDelays, limitReached, resolvePath, writeGif,
+  frameDelays, limitReached, pixels, resolvePath, writeGif,
 } from '../tools/gif.js';
 
 function png(width, height, [r, g, b]) {
@@ -224,4 +224,18 @@ test('save=false discards, and start fails if the tab cannot be captured', async
   s.break(null);
   await s.tools.gif_start({});
   assert.deepEqual(await s.tools.gif_stop({ save: false }), { discarded: true, frames: 1 });
+});
+
+test('a picture of another size is scaled to fit, and the ring stays on its place', () => {
+  const at = ({ rgba, width }, x, y) => [...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+  const blue = [0, 0, 200], white = [255, 255, 255];
+  // Zoomed in: half as wide and high, so it fills the frame.
+  const small = pixels({ png: png(100, 60, blue) }, { width: 200, height: 120 });
+  assert.deepEqual([at(small, 0, 0), at(small, 199, 119), small.width, small.height], [blue, blue, 200, 120]);
+  // A lower window: white above and below, nothing cut off.
+  const low = pixels({ png: png(200, 60, blue) }, { width: 200, height: 120 });
+  assert.deepEqual([at(low, 100, 29), at(low, 100, 30), at(low, 100, 89), at(low, 100, 90)], [white, blue, blue, white]);
+  // A click at (50, 30) of a 100 px wide page is in the middle of the frame.
+  const marked = pixels({ png: png(100, 60, blue), marker: { x: 50, y: 30, viewportWidth: 100 } }, { width: 200, height: 120 });
+  assert.deepEqual([at(marked, 100 + 16, 60), at(marked, 100 - 16, 60), at(marked, 100, 60)], [[255, 30, 30], [255, 30, 30], blue]);
 });
