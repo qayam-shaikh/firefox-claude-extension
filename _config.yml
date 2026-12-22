@@ -1,0 +1,5 @@
+# The project's page on GitHub Pages: README, guide and the pages for AI agents.
+title: Claude Extension for Firefox
+description: Let Claude use your Firefox. A free, open source, unofficial Firefox extension and MCP server for Claude Code and other MCP apps. The Firefox alternative to Claude in Chrome.
+theme: jekyll-theme-primer
+exclude: [extension, scripts, server, test-e2e, setup.mjs, CLAUDE.md, TODO.md]

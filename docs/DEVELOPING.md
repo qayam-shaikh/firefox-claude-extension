@@ -21,7 +21,8 @@ Details: [PROTOCOL.md](../PROTOCOL.md).
 | `extension/features/keys.content.js` | What each pressed key does |
 | `extension/popup.*`, `extension/approve.*` | The icon's menu and the permission window |
 | `extension/config.js` | Default settings |
-| `scripts/` | Setup, signing, packaging (`build.sh` makes an unsigned one) |
+| `scripts/` | Real mouse and trusted input, signing (`sign.sh`), packaging (`build.sh` makes an unsigned one) |
+| `scripts/amo-listing.json` | Texts for the page on addons.mozilla.org |
 | `test-e2e/` | Tests in a real Firefox |
 
 ## Add a feature
@@ -40,3 +41,9 @@ Details: [PROTOCOL.md](../PROTOCOL.md).
 | `npm test` (in `server/`) | Unit tests. No Firefox. GitHub also runs them on Windows and macOS. |
 | `test-e2e/run-all.sh` | Tests in a hidden Firefox. `run-all.sh forms gif` runs only those. |
 | `test-e2e/run-when-idle.sh` | **Moves your real cursor and types.** Waits until you are away for 3 minutes. Needs Extra 1. |
+
+## Release
+
+1. Raise `version` in `extension/manifest.json` and `server/package.json`.
+2. Run all tests.
+3. Push. `scripts/sign.sh listed` sends the extension to addons.mozilla.org (owner only).

@@ -1,0 +1,23 @@
+{
+  "slug": "claude-extension-for-firefox",
+  "categories": {
+    "firefox": [
+      "web-development",
+      "tabs"
+    ]
+  },
+  "summary": {
+    "en-US": "Let Claude use your Firefox: open and read pages, click, type, fill in forms and take screenshots. For Claude Code and other MCP apps. Unofficial, free, open source. Needs a small program on your computer."
+  },
+  "description": {
+    "en-US": "This extension lets Claude use the Firefox you already have, on the sites where you are logged in. Claude in Chrome needs a Chromium browser; this one works in Firefox. It is not made or endorsed by Anthropic or Mozilla.\n\n**What Claude can do**\n\n- Open, read, switch, group and close tabs\n- Click, type, press keys, scroll, hover, drag, fill in forms and upload files\n- Take screenshots and record GIFs\n- Read console messages and network requests, and run JavaScript in a page\n\n**Set it up**\n\n1. Add this extension.\n2. Install the small program that connects it to Claude Code. You need Node.js 20 or newer:\n`git clone https://github.com/qayam-shaikh/firefox-claude-extension`\n`cd firefox-claude-extension`\n`node setup.mjs`\n3. Restart Claude Code and ask: \"Open wikipedia.org in Firefox and tell me today's featured article\".\n\nOther MCP apps work too: the setup prints what to add to their settings.\n\n**You stay in control**\n\n- It asks before Claude uses a new site: allow once, always, or not.\n- You can hide all tabs except the ones Claude opened.\n- \"Stop Claude now\" in its menu ends the connection at once.\n\n**What it sends, and where**\n\nIt sends the content of pages that Claude works on (text, form fields, screenshots, console messages, network requests) and the addresses and titles of your tabs to the program on your own computer. That program hands them to the AI app you use. The extension connects to nothing else and collects no statistics.\n\nClaude Code needs a paid Claude plan or an API key.\n\nGuide, source code and help: https://github.com/qayam-shaikh/firefox-claude-extension"
+  },
+  "homepage": {
+    "en-US": "https://github.com/qayam-shaikh/firefox-claude-extension"
+  },
+  "requires_payment": true,
+  "version": {
+    "license": "MIT",
+    "approval_notes": "How to test, no account needed:\n1. git clone https://github.com/qayam-shaikh/firefox-claude-extension && cd firefox-claude-extension && node setup.mjs (Node.js 20 or newer; without Claude Code it only prints settings)\n2. npx @modelcontextprotocol/inspector node server/index.js, open the page it shows, click Connect, then List Tools.\n3. Run firefox_list_tabs, then firefox_new_tab with url https://example.com. The \"Allow Claude?\" window opens; click a button. Then try firefox_snapshot and firefox_click.\nThe code is not minified or generated and has no libraries. The extension connects only to ws://127.0.0.1:47823, which accepts only extensions. firefox_eval_js runs code from the user's own AI app inside the page, on sites that the user allowed, and never in the extension itself. webRequestBlocking is used to hold a page load for a moment until pop-ups in that tab are taken care of; no request is changed or cancelled."
+  }
+}
