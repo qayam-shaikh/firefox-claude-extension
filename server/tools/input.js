@@ -167,7 +167,8 @@ export default function register({ tool, call, log, z, bidi = sharedBidi({ log }
     const target = { tabId, ref, selector };
     const caret = clear ? 'all' : 'end';
     const aimed = !!(ref || selector);
-    let info = await mark('type', aimed ? target : { ...target, caret });
+    // Without a target, type where the caret is, over what is selected, as a keyboard does.
+    let info = await mark('type', aimed ? target : { ...target, ...(clear && { caret }) });
     if (info.kind === 'none') throw new Error('No element to type into. Pass a ref or selector.');
     if (info.kind === 'other') throw new NotTrustable('This is not a plain text field, so it can only be set with synthetic events.');
     if (info.kind === 'line' && /[\r\n]/.test(text)) throw new NotTrustable('This is a single-line field: remove the newlines and use submit:true.');
@@ -214,7 +215,7 @@ export default function register({ tool, call, log, z, bidi = sharedBidi({ log }
       await perform(await findContext(info.marker), clickActions(point, count, modifiers));
     }));
 
-  tool('type', 'Type text into an input/textarea/contenteditable by ref or selector.' + SNAP,
+  tool('type', 'Type text at the end of an input/textarea/contenteditable by ref or selector. Without either: at the caret, replacing what is selected.' + SNAP,
     { tabId, ref, selector, text: z.string(), clear: z.boolean().optional().describe('Clear existing value first.'), submit: z.boolean().optional().describe('Press Enter / submit the form afterwards.'), mode },
     (a) => withMode(a, 'type', typeTrusted));
 

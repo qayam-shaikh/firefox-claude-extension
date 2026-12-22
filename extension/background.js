@@ -237,7 +237,7 @@ const methods = {
   get_text: (p) => page(p, "get_text"),
   snapshot: (p) => page(p, "snapshot"),
   click: (p) => page(p, "click"),
-  type: (p) => page(p, "type"),
+  type: (p) => page(p, "type", ["features/keys.content.js"]),
   press_key: (p) => page(p, "press_key", ["features/keys.content.js"]),
   async scroll(p) {
     const tab = await getTab(await resolveTabId(p));

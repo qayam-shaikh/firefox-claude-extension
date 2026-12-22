@@ -340,38 +340,136 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     setter.call(el, value);
   }
 
-  function pressKey(target, key) {
-    const init = { key, code: key.length === 1 ? "Key" + key.toUpperCase() : key, bubbles: true, cancelable: true };
-    target.dispatchEvent(new KeyboardEvent("keydown", init));
-    target.dispatchEvent(new KeyboardEvent("keypress", init));
-    target.dispatchEvent(new KeyboardEvent("keyup", init));
+  // A macrotask that background tabs don't slow down the way they do timers.
+  const nextTask = () => new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+    channel.port2.postMessage(0);
+  });
+
+  const isRich = (el) => el.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+
+  function editingHost(el) {
+    while (el.parentElement && el.parentElement.isContentEditable) el = el.parentElement;
+    return el;
+  }
+
+  // The caret position after the last content of el: inside the last paragraph or list
+  // item, and before the <br> that editors keep at the end of one.
+  function endOf(el) {
+    for (let node = el; ;) {
+      let last = node.lastChild;
+      // Comments and the line breaks of the HTML source are not content.
+      while (last && (last.nodeType === Node.COMMENT_NODE || (last.nodeType === Node.TEXT_NODE
+        && /^[ \t\r\n]*\n[ \t\r\n]*$/.test(last.data) && !/pre|break/.test(getComputedStyle(node).whiteSpace)))) {
+        last = last.previousSibling;
+      }
+      if (!last) return [node, 0];
+      if (last.nodeType === Node.TEXT_NODE) return [last, last.length];
+      const at = Array.prototype.indexOf.call(node.childNodes, last);
+      if (last.nodeName === "BR") return [node, at];
+      if (!last.isContentEditable || /^(HR|IMG|INPUT|TEXTAREA|SELECT|IFRAME|VIDEO|AUDIO|CANVAS|EMBED|OBJECT)$/.test(last.nodeName)
+        || /^(inline|contents)/.test(getComputedStyle(last).display)) return [node, at + 1];
+      node = last;
+    }
+  }
+
+  async function typeRich(el, text, clear, atCaret) {
+    const lines = text.replace(/\r\n?/g, "\n");
+    const sel = window.getSelection();
+    if (clear) sel.selectAllChildren(el);
+    else if (!atCaret || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) sel.collapse(...endOf(el));
+    // Editors that keep their own selection hear of this one from "selectionchange", a task later.
+    await nextTask();
+    // Without the focus, execCommand would edit whatever else has the caret.
+    if (deepActive() === editingHost(el) && el.contains(sel.anchorNode)) {
+      let done = true;
+      if (clear) {
+        done = document.execCommand("delete", false, null);
+        await nextTask();
+      }
+      if (lines) done = document.execCommand("insertText", false, lines);
+      if (done) return;
+    }
+    // Change the page directly, adding nodes so that existing formatting survives.
+    const added = document.createDocumentFragment();
+    lines.split("\n").forEach((line, i) => {
+      if (i) added.append(document.createElement("br"));
+      added.append(line);
+    });
+    if (clear) el.replaceChildren(added);
+    else {
+      const range = document.createRange();
+      range.setStart(...endOf(el));
+      range.insertNode(added);
+    }
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, data: lines, inputType: "insertText" }));
+  }
+
+  // One Enter event as a keyboard sends it. False when the page cancelled it.
+  function enterEvent(target, type) {
+    return target.dispatchEvent(new KeyboardEvent(type, {
+      key: "Enter", code: "Enter", keyCode: 13, which: 13, charCode: type === "keypress" ? 13 : 0,
+      bubbles: true, cancelable: true, composed: true, view: window,
+    }));
+  }
+
+  // Sends what was typed. The form must go exactly once, whatever the page does with Enter.
+  async function submitTyped(el) {
+    const rich = isRich(el);
+    const target = rich ? editingHost(el) : el;
+    if (deepActive() !== target) return { note: "The element could not take the focus, so Enter was not pressed." };
+    // In a one-line field Enter does what press_key does.
+    if (!rich && el.tagName !== "TEXTAREA") return __claudeHandlers.press_key({ key: "Enter" });
+
+    // In a chat box or textarea a real Enter adds a line, so send the key and then the form.
+    const form = el.form || el.closest("form");
+    const root = el.getRootNode(); // "submit" events don't leave a shadow root
+    let submitted = false;
+    const seen = (e) => { if (e.target === form) submitted = true; };
+    root.addEventListener("submit", seen, true);
+    try {
+      const pressed = enterEvent(target, "keydown") && enterEvent(target, "keypress");
+      await nextTask();
+      enterEvent(target, "keyup");
+      // Cancelled: that was the page sending it. Submitted: a key handler already did.
+      if (!pressed || submitted) return {};
+      if (!form) return { note: "Enter was sent, but there is no form to send. If the page did not react, click its send button." };
+      form.requestSubmit();
+      return {};
+    } finally {
+      root.removeEventListener("submit", seen, true);
+    }
+  }
+
+  // The text goes at the end or, at the caret, takes the place of what is selected there.
+  function typePlain(el, text, clear, atCaret) {
+    const value = el.value;
+    let start = clear ? 0 : value.length, end = value.length;
+    // Some types, such as number and email, don't tell where the caret is.
+    const caret = atCaret && !clear && typeof el.selectionStart === "number";
+    if (caret) { start = el.selectionStart; end = el.selectionEnd; }
+    setNative(el, value.slice(0, start) + text + value.slice(end));
+    if (caret) { start += text.replace(/\r\n/g, "\n").length; el.setSelectionRange(start, start); }
   }
 
   async function type(p) {
     if (typeof p.text !== "string") throw new Error("type needs a text string.");
-    const el = findEl(p) || document.activeElement;
+    const aimed = findEl(p);
+    const el = aimed || deepActive();
     if (!el || el === document.body) throw new Error("No element to type into. Pass a ref or selector.");
     el.scrollIntoView({ block: "center" });
-    __claudeFocus(el);
-    if (el.isContentEditable) {
-      if (p.clear) { document.execCommand("selectAll", false, null); document.execCommand("delete", false, null); }
-      if (!document.execCommand("insertText", false, p.text)) {
-        el.textContent = (p.clear ? "" : el.textContent) + p.text;
-        el.dispatchEvent(new InputEvent("input", { bubbles: true, data: p.text, inputType: "insertText" }));
-      }
+    __claudeFocus(isRich(el) ? editingHost(el) : el);
+    if (isRich(el)) {
+      await typeRich(el, p.text, p.clear, !aimed);
     } else if ("value" in el) {
-      setNative(el, p.clear ? p.text : el.value + p.text);
+      typePlain(el, p.text, p.clear, !aimed);
       el.dispatchEvent(new InputEvent("input", { bubbles: true, data: p.text, inputType: "insertText" }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } else {
       throw new Error("That element is not a text field.");
     }
-    if (p.submit) {
-      pressKey(el, "Enter");
-      const form = el.form || el.closest("form");
-      if (form) { await sleep(50); if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
-    }
-    return {};
+    return p.submit ? submitTyped(el) : {};
   }
 
   // ---- scrolling ----

@@ -81,6 +81,19 @@ await run('with --remote-debugging-port', [`--remote-debugging-port=${BIDI}`], a
     assert.equal(await p.js('document.getElementById("text").value'), '');
   });
 
+  await check('typing without a ref: over what is selected, else at the caret', async () => {
+    const text = () => p.js('document.getElementById("text").value');
+    trusted(await tool('type', { tabId, selector: '#text', text: 'old text' }));
+    trusted(await tool('click', { tabId, selector: '#text', count: 3 }));
+    trusted(await tool('type', { tabId, text: 'new' }));
+    assert.equal(await text(), 'new');
+    trusted(await tool('press_key', { tabId, key: 'ArrowLeft' }));
+    trusted(await tool('type', { tabId, text: '12' }));
+    assert.equal(await text(), 'ne12w');
+    trusted(await tool('type', { tabId, text: '', clear: true }));
+    assert.equal(await text(), '');
+  });
+
   await check('textarea and contenteditable, submit', async () => {
     trusted(await tool('type', { tabId, selector: '#area', text: 'one\ntwo' }));
     assert.equal(await p.js('document.getElementById("area").value'), 'one\ntwo');

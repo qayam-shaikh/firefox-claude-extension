@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Typing</title>
+<style>body { font: 16px monospace; } [contenteditable] { border: 1px solid; }</style>
+
+<form id="normal"><input id="q"> <button>Send</button></form>
+<form id="own"><input id="ownq"> <button>Send</button></form>
+<form id="keyed"><input id="keyedq"></form>
+<input id="search" type="search">
+<textarea id="chat"></textarea>
+<div id="richchat" contenteditable></div>
+<form id="post"><textarea id="body" name="body"></textarea></form>
+<form id="caught"><textarea id="caughtq"></textarea></form>
+<form id="onup"><textarea id="onupq"></textarea></form>
+<form id="boxed"><div id="boxedrich" contenteditable></div></form>
+<textarea id="loose"></textarea>
+<div id="looserich" contenteditable></div>
+<form id="off"><input id="offq" disabled></form>
+<div id="host"></div>
+<input id="react">
+
+<div id="doc" contenteditable></div>
+<div id="hidden" contenteditable style="display: none"></div>
+<textarea id="lines"></textarea>
+<div id="richlines" contenteditable></div>
+<div id="tracked" contenteditable></div>
+<div id="handled" contenteditable></div>
+
+<script>
+  const log = [];
+  const sent = [];
+  const $ = (id) => document.getElementById(id);
+  addEventListener('input', (e) => log.push('input ' + e.target.id), true);
+  addEventListener('change', (e) => log.push('change ' + e.target.id), true);
+  addEventListener('submit', (e) => { log.push('submit ' + e.target.id); e.preventDefault(); });
+
+  // Sends by itself and stops the browser from doing it too.
+  const sendOn = (id, pressed, what = () => $(id).value) => $(id).addEventListener('keydown', (e) => {
+    if (!pressed(e) || e.shiftKey) return;
+    e.preventDefault();
+    sent.push(id + ' ' + what());
+  });
+  sendOn('ownq', (e) => e.key === 'Enter');
+  sendOn('search', (e) => e.keyCode === 13);
+  sendOn('chat', (e) => e.which === 13 && e.code === 'Enter');
+  sendOn('richchat', (e) => e.keyCode === 13, () => $('richchat').textContent);
+  sendOn('caughtq', (e) => e.key === 'Enter');
+  $('keyedq').addEventListener('keydown', (e) => log.push('keydown ' + e.keyCode));
+  // A form inside a component: its submit event stays inside.
+  const inner = $('host').attachShadow({ mode: 'open' });
+  inner.innerHTML = '<form id="inside"><textarea id="insideq"></textarea></form>';
+  inner.addEventListener('submit', (e) => { log.push('submit ' + e.target.id); e.preventDefault(); });
+  inner.addEventListener('keydown', (e) => { if (e.key === 'Enter') inner.querySelector('form').requestSubmit(); });
+  $('onupq').addEventListener('keyup', (e) => { if (e.key === 'Enter') $('onup').requestSubmit(); });
+
+  // A controlled input the way React does it: the instance "value" setter records what the
+  // framework last saw, and an input event counts only if the DOM value differs from that.
+  const react = $('react');
+  const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  let tracked = '';
+  Object.defineProperty(react, 'value', {
+    get() { return native.get.call(this); },
+    set(v) { tracked = String(v); native.set.call(this, v); },
+  });
+  window.model = '';
+  react.addEventListener('input', () => {
+    const now = native.get.call(react);
+    if (now === tracked) return;
+    model = now.toUpperCase();
+    react.value = model; // re-render
+  });
+
+  // Like Lexical, Slate and ProseMirror: the editor keeps its own selection, learns about a
+  // new one from selectionchange only, and inserts there itself.
+  let known = null;
+  $('tracked').innerHTML = '<p>first</p>';
+  document.addEventListener('selectionchange', () => {
+    const s = getSelection();
+    if (s.rangeCount && $('tracked').contains(s.anchorNode)) known = s.getRangeAt(0).cloneRange();
+  });
+  $('tracked').addEventListener('beforeinput', (e) => {
+    if (e.inputType !== 'insertText') return;
+    e.preventDefault();
+    if (!known) { known = document.createRange(); known.setStart($('tracked').firstChild, 0); }
+    known.deleteContents();
+    known.insertNode(document.createTextNode(e.data));
+    known.collapse(false);
+  });
+
+  $('handled').innerHTML = '<p>own</p>';
+  $('handled').addEventListener('beforeinput', (e) => {
+    if (e.inputType !== 'insertText') return;
+    e.preventDefault();
+    $('handled').firstChild.append(e.data);
+  });
+</script>
