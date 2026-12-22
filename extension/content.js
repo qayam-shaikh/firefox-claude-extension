@@ -132,6 +132,28 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     __claudeTellFocus();
   };
 
+  // setPointerCapture throws for a pointer that Firefox has not seen in this page, which would
+  // stop the page's pointerdown handler half-way. So while we send events for a pointer, answer
+  // for it here. `el` is the element that captured it. Call restore() afterwards.
+  window.__claudeCapture = (pointerId) => {
+    const proto = window.wrappedJSObject.Element.prototype;
+    const originals = {};
+    const state = { el: null, restore() { for (const name in originals) proto[name] = originals[name]; } };
+    function replace(name, ours) {
+      const original = proto[name];
+      try {
+        exportFunction(function (id) {
+          return id === pointerId ? ours(this) : original.call(this, id);
+        }, proto, { defineAs: name });
+        originals[name] = original;
+      } catch (e) { /* the page locked its prototypes */ }
+    }
+    replace("setPointerCapture", (el) => { state.el = el; });
+    replace("releasePointerCapture", (el) => { if (state.el === el) state.el = null; });
+    replace("hasPointerCapture", (el) => state.el === el);
+    return state;
+  };
+
   const CLICK_FOCUS = "input, select, textarea, button, a[href], area[href], summary, iframe, [tabindex], audio[controls], video[controls]";
 
   function focusTarget(el) {
@@ -220,14 +242,14 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
   }
 
   // The events of a real click at (x, y), in Firefox's order.
-  function mouseClick(target, x, y, button, count, held) {
+  function mouseClick(target, x, y, button, count, held, capture) {
     const base = {
       bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y,
       screenX: x + window.mozInnerScreenX, screenY: y + window.mozInnerScreenY,
       ctrlKey: held.has("ctrl"), shiftKey: held.has("shift"), altKey: held.has("alt"), metaKey: held.has("meta"),
     };
-    const send = (type, init, Ctor = MouseEvent) => target.dispatchEvent(new Ctor(type, Object.assign({}, base, init)));
-    const pointer = (type, init) => send(type, Object.assign({ pointerId: 0, pointerType: "mouse", isPrimary: true }, init), PointerEvent);
+    const send = (type, init, Ctor = MouseEvent, el = target) => el.dispatchEvent(new Ctor(type, Object.assign({}, base, init)));
+    const pointer = (type, init, el) => send(type, Object.assign({ pointerId: 0, pointerType: "mouse", isPrimary: true }, init), PointerEvent, el);
     const code = BUTTONS[button];
     const down = { button: code, buttons: BUTTON_BITS[button] };
     const up = { button: code, buttons: 0 };
@@ -244,13 +266,17 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const disabled = !!target.closest(":disabled");
     for (let n = 1; n <= count; n++) {
       const suppressed = !pointer("pointerdown", Object.assign({ pressure: 0.5 }, down));
+      const holder = capture.el;
+      if (holder) pointer("gotpointercapture", Object.assign({ cancelable: false }, down), holder);
       if (disabled) {
         __claudeFocus(null);
       } else if (!suppressed && send("mousedown", Object.assign({ detail: n }, down))) {
         if (button !== "right" || !window.getSelection().toString()) pressEffects(target, x, y, n, held.has("shift"));
       }
       if (button === "right" && !disabled) pointer("contextmenu", down);
-      pointer("pointerup", up);
+      pointer("pointerup", up, holder && !holds(holder, target) ? holder : target);
+      if (holder) pointer("lostpointercapture", Object.assign({ cancelable: false }, up), holder);
+      capture.el = null;
       if (disabled) continue;
       if (!suppressed) send("mouseup", Object.assign({ detail: n }, up));
       if (button !== "left") { pointer("auxclick", Object.assign({ detail: n }, up)); continue; }
@@ -322,10 +348,12 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const newTab = link && button === "left" && (held.has("ctrl") || held.has("meta") || held.has("shift"));
     const stay = (e) => e.preventDefault();
     if (newTab) window.addEventListener("click", stay);
+    const capture = __claudeCapture(0); // the mouse's id
     let disabled;
     try {
-      disabled = mouseClick(target, x, y, button, count, held);
+      disabled = mouseClick(target, x, y, button, count, held, capture);
     } finally {
+      capture.restore();
       if (newTab) window.removeEventListener("click", stay);
     }
     for (const m of [...down].reverse()) { down.delete(m); modifierKey("keyup", m, down); }

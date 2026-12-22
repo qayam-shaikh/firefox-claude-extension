@@ -111,25 +111,6 @@
     }
   }
 
-  // Firefox throws for a pointer that no real device owns, which would stop the page's
-  // pointerdown handler half-way. So for the length of a drag, answer for ours.
-  function emulateCapture() {
-    const proto = window.wrappedJSObject.Element.prototype;
-    const state = { el: null, restore };
-    const originals = {};
-    function replace(name, ours) {
-      const original = originals[name] = proto[name];
-      exportFunction(function (id) {
-        return id === POINTER ? ours(this) : original.call(this, id);
-      }, proto, { defineAs: name });
-    }
-    function restore() { for (const name in originals) proto[name] = originals[name]; }
-    replace("setPointerCapture", (el) => { state.el = el; });
-    replace("releasePointerCapture", (el) => { if (state.el === el) state.el = null; });
-    replace("hasPointerCapture", (el) => state.el === el);
-    return state;
-  }
-
   // Like a hand: a few pixels first (libraries start a drag only after some distance),
   // then eight steps along the line.
   function path(a, b) {
@@ -199,7 +180,7 @@
     from.y = Math.round(from.y);
     const hit = deepFromPoint(from.x, from.y);
     const start = hit && chain(hit).includes(from.el) ? hit : from.el;
-    const capture = emulateCapture();
+    const capture = __claudeCapture(POINTER);
     try {
       let over = start, captured = null, last = from;
       // Tell a new capturing element, then pick who gets the pointer's next event.

@@ -39,13 +39,23 @@ async function documentSlider() {
   assert.equal(s.moved, 400, 'sum of movementX');
 }
 
-async function captureSlider() {
-  await drag('#capThumb', await end('capTrack'));
+async function captured() {
   const s = await state('cap');
   assert.equal(s.captured, true, 'setPointerCapture failed in the page');
-  assert.equal(s.value, 100);
   assert.equal(s.down, false, 'button still down');
+  assert.equal(s.lost, true, 'no lostpointercapture');
   assert.equal(await js('Element.prototype.setPointerCapture === realCapture'), true, 'the page was left with our stand-in');
+  return s;
+}
+
+async function captureSlider() {
+  await drag('#capThumb', await end('capTrack'));
+  assert.equal((await captured()).value, 100);
+}
+
+async function captureClick() {
+  await tool('click', { tabId, selector: '#capThumb', mode: 'dom' });
+  await captured();
 }
 
 async function sortable() {
@@ -74,6 +84,7 @@ try {
 
   await check('slider with mouse events on document', documentSlider);
   await check('slider that captures the pointer', captureSlider);
+  await check('click on something that captures the pointer', captureClick);
   await check('<img> handle that cancels dragstart', async () => {
     await drag('#imgThumb', await end('imgTrack'));
     const s = await state('img');
@@ -110,6 +121,7 @@ try {
     assert.equal((await tool('list_tabs')).find((t) => t.active).tabId, front);
   };
   await check('in the background: slider that captures the pointer', behind(captureSlider));
+  await check('in the background: click on something that captures the pointer', behind(captureClick));
   await check('in the background: sortable list', behind(sortable));
 } catch (e) {
   failed++;

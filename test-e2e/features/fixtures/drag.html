@@ -72,6 +72,7 @@
     state.cap.moves++;
     state.cap.value = place(cap, $('capTrack'), e.clientX);
   });
+  cap.addEventListener('lostpointercapture', () => { state.cap.lost = true; });
   cap.addEventListener('pointerup', (e) => {
     cap.releasePointerCapture(e.pointerId);
     state.cap.down = false;
