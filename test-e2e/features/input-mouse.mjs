@@ -49,7 +49,16 @@ try {
   const LINES = `${el('ta')}.value = "one two\\nthree four five\\nsix seven eight nine ten\\nx"`;
   await compare('double click in a textarea', LINES, [C('#ta', { count: 2 })]);
   await compare('triple click in a textarea', LINES, [C('#ta', { count: 3 })]);
-  await compare('double click after the text of a contenteditable', null, [C('#rich', { count: 2 })]);
+  await open();
+  const [wx, wy] = await js(`(() => { const r = document.createRange(), t = ${el('rich')}.firstChild; r.setStart(t, 6); r.setEnd(t, 11);
+    const b = r.getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]; })()`);
+  await compare('double click on a word in a contenteditable', null, [['click', { x: wx, y: wy, count: 2 }]]);
+  // Not compared: in the blank space after a line, real Firefox sometimes selects the last word.
+  await check('double click after the text selects nothing', async () => {
+    await open();
+    await tool('click', { tabId, selector: '#rich', count: 2, mode: 'dom' });
+    assert.equal(await js('getSelection().toString()'), '');
+  });
   await compare('triple click in a contenteditable', null, [C('#rich', { count: 3 })]);
   await compare('ctrl+click on a button', null, [C('#btn', { modifiers: ['ctrl'] })]);
   await compare('click with every modifier', null, [C('#canvas', { modifiers: ['ctrl', 'shift', 'alt', 'meta'] })]);

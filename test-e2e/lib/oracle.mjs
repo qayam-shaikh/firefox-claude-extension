@@ -76,8 +76,8 @@ export async function startOracle({ wsPort, httpPort, bidiPort }) {
     await open(setup, file);
     const results = [];
     for (const [name, args] of steps) results.push(await tool(name, { tabId, mode, ...args }));
-    // Only real input scrolls smoothly, and only these can.
-    if (mode === 'trusted' && steps.some(([name, a]) => name === 'scroll' || /Arrow|Page|Home|End|space/.test(a.key))) await settled();
+    // These can leave a smooth scroll running (real input, and focus() scrolling to its target).
+    if (steps.some(([name, a]) => name === 'scroll' || /Tab|Arrow|Page|Home|End|space/.test(a.key))) await settled();
     else await sleep(30);
     const [log, state] = await js('[log, state()]');
     return { log, state, results };
