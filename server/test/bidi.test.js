@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { createBidi } from '../bidi.js';
@@ -213,7 +212,7 @@ test('keyActions: names, combos and the paste block', () => {
 
 test('the session is ended when the process exits', async (t) => {
   const fake = await fakeFirefox(t);
-  const module = fileURLToPath(new URL('../bidi.js', import.meta.url));
+  const module = new URL('../bidi.js', import.meta.url).href; // import() needs a URL on Windows
   await promisify(execFile)(process.execPath, ['--input-type=module', '-e',
     `const { sharedBidi } = await import(${JSON.stringify(module)}); await sharedBidi().connect(); process.exit(0);`],
   { env: { ...process.env, FIREFOX_CLAUDE_BIDI_PORT: String(fake.port) } });

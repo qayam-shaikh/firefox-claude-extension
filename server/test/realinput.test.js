@@ -35,6 +35,11 @@ test('pure math', () => {
   assert.deepEqual(gridPoints()[0], { x: 16384, y: 16384 });
 });
 
+// The simulated screen is read with "cat"; real input itself exists only on Linux.
+const screenTest = process.platform === 'win32'
+  ? (name, fn) => test(name, { skip: 'the simulated screen needs "cat"; real input is Linux only' }, fn)
+  : test;
+
 async function freePort() {
   const s = net.createServer();
   s.listen(0, '127.0.0.1');
@@ -117,7 +122,7 @@ async function setup(t, opts = {}, env = {}) {
   return { state, run, commands, of, idleFile };
 }
 
-test('calibrates, then clicks only after a verified move onto the target', async (t) => {
+screenTest('calibrates, then clicks only after a verified move onto the target', async (t) => {
   const { run, commands, of } = await setup(t);
   const r = await run('click', { ref: 'e1' });
   assert.equal(r.error, false, r.text);
@@ -135,7 +140,7 @@ test('calibrates, then clicks only after a verified move onto the target', async
   assert.equal(of('button').length, 2);
 });
 
-test('covered window: error and no button pressed', async (t) => {
+screenTest('covered window: error and no button pressed', async (t) => {
   const { run, of } = await setup(t, { covered: true });
   const r = await run('click', { ref: 'e1' });
   assert.equal(r.error, true);
@@ -144,7 +149,7 @@ test('covered window: error and no button pressed', async (t) => {
   assert.equal(of('button').length, 0);
 });
 
-test('window covered after calibration: cached map is not trusted', async (t) => {
+screenTest('window covered after calibration: cached map is not trusted', async (t) => {
   const { state, run, of } = await setup(t);
   assert.equal((await run('hover', { ref: 'e1' })).error, false);
   state.covered = true;
@@ -152,7 +157,7 @@ test('window covered after calibration: cached map is not trusted', async (t) =>
   assert.equal(of('button').length, 0);
 });
 
-test('element covered by another element: no button pressed', async (t) => {
+screenTest('element covered by another element: no button pressed', async (t) => {
   // The fake places selectors at the viewport centre, which is not on the element.
   const { run, of } = await setup(t);
   const r = await run('click', { selector: '#hidden-under-overlay' });
@@ -160,7 +165,7 @@ test('element covered by another element: no button pressed', async (t) => {
   assert.equal(of('button').length, 0);
 });
 
-test('typing without OS focus sends nothing', async (t) => {
+screenTest('typing without OS focus sends nothing', async (t) => {
   const { run, of } = await setup(t, { appFocused: false });
   for (const [name, args] of [['type', { text: 'secret', submit: true, clear: true }], ['key', { combo: 'ctrl+l' }]]) {
     const r = await run(name, args);
@@ -169,7 +174,7 @@ test('typing without OS focus sends nothing', async (t) => {
   assert.equal(of('type').length + of('key').length, 0);
 });
 
-test('page typing sends one character at a time, each acknowledged', async (t) => {
+screenTest('page typing sends one character at a time, each acknowledged', async (t) => {
   const { run, of } = await setup(t);
   const r = await run('type', { selector: '#name', ref: 'e1', text: 'Hi there!', clear: true, submit: true });
   assert.equal(r.error, false, r.text);
@@ -178,7 +183,7 @@ test('page typing sends one character at a time, each acknowledged', async (t) =
   assert.deepEqual(of('key').map((c) => c.combo), ['ctrl+a', 'Delete', 'Enter']);
 });
 
-test('a keystroke that never reaches the page stops typing, without a retry', async (t) => {
+screenTest('a keystroke that never reaches the page stops typing, without a retry', async (t) => {
   const { run, of } = await setup(t, { deliver: 3 });
   const r = await run('type', { ref: 'e1', text: 'abcdefgh', submit: true });
   assert.equal(r.text, "A keystroke didn't reach the page, so I stopped after typing 3 of 8 characters.");
@@ -186,7 +191,7 @@ test('a keystroke that never reaches the page stops typing, without a retry', as
   assert.equal(of('key').length, 0);
 });
 
-test('focus lost mid-text stops with nothing further typed', async (t) => {
+screenTest('focus lost mid-text stops with nothing further typed', async (t) => {
   for (const args of [{ ref: 'e1' }, {}]) {
     const { state, run, of } = await setup(t);
     state.onFocus = (s) => { s.appFocused = s.focusChecks <= 3; };
@@ -197,7 +202,7 @@ test('focus lost mid-text stops with nothing further typed', async (t) => {
   }
 });
 
-test('user active at the start: refused, nothing sent to the helper', async (t) => {
+screenTest('user active at the start: refused, nothing sent to the helper', async (t) => {
   const { run, commands, idleFile } = await setup(t);
   writeFileSync(idleFile, '(uint64 5,)');
   const r = await run('click', { ref: 'e1' });
@@ -205,7 +210,7 @@ test('user active at the start: refused, nothing sent to the helper', async (t) 
   assert.equal(commands().length, 0);
 });
 
-test('user active mid-drag: the button is released and the drag fails', async (t) => {
+screenTest('user active mid-drag: the button is released and the drag fails', async (t) => {
   const { run, commands, of } = await setup(t, {}, { FAKE_USER_ON: '{"cmd":"button","action":"down"}' });
   const r = await run('drag', { from: { x: 100, y: 100 }, to: { x: 800, y: 500 } });
   assert.match(r.text, /You moved the mouse or typed, so I stopped/);
@@ -225,7 +230,7 @@ for (const [name, nth, opts] of [
   ['during the far probe', lastMoveOfProbe(firstSeen + 3) - 1, {}],
 ]) {
   for (const brief of [false, true]) {
-    test(`user ${brief ? 'briefly ' : ''}touches the mouse ${name}: stops at once, nothing pressed`, async (t) => {
+    screenTest(`user ${brief ? 'briefly ' : ''}touches the mouse ${name}: stops at once, nothing pressed`, async (t) => {
       const { run, of } = await setup(t, opts, { FAKE_USER_ON: JSON.stringify({ cmd: 'move', nth, brief }) });
       const r = await run('click', { ref: 'e1' });
       assert.equal(r.text, 'You moved the mouse or typed, so I stopped.');
@@ -235,7 +240,7 @@ for (const [name, nth, opts] of [
   }
 }
 
-test('brief touch while dragging: stops at once and releases the button', async (t) => {
+screenTest('brief touch while dragging: stops at once and releases the button', async (t) => {
   // Find the first move made with the button down in an untouched drag.
   const args = { from: { x: 100, y: 100 }, to: { x: 800, y: 500 } };
   const clean = await setup(t);
@@ -252,7 +257,7 @@ test('brief touch while dragging: stops at once and releases the button', async 
   assert.deepEqual(sent.slice(touch + 1).map((c) => c.action), ['up']);
 });
 
-test('the live test can tell its own input from the user\'s', async () => {
+screenTest('the live test can tell its own input from the user\'s', async () => {
   const { userTouched } = await import('../realinput.js');
   const at = 1_000_000;
   const since = at - 60_000; // test started, or our last real input returned, a minute ago
@@ -264,7 +269,7 @@ test('the live test can tell its own input from the user\'s', async () => {
   assert.equal(userTouched(null, since), true);                 // can't tell: don't move the mouse
 });
 
-test('user active mid-typing: typing stops', async (t) => {
+screenTest('user active mid-typing: typing stops', async (t) => {
   const { run, of } = await setup(t, {}, { FAKE_USER_ON: '{"cmd":"type","nth":3}' });
   const r = await run('type', { ref: 'e1', text: 'abcdefgh', submit: true });
   assert.match(r.text, /You moved the mouse or typed.*stopped after typing 3 of 8/);
@@ -279,7 +284,7 @@ const ownEventsOnly = (late) => JSON.stringify([process.execPath, '-e', `const f
   console.log(Date.now() - Math.max(0, ...noted.filter((t) => t <= Date.now())));`]);
 
 for (const [name, late] of [['', 0], [', also when a busy desktop notes them late', 45]]) {
-  test(`our own events do not count as user activity${name}`, async (t) => {
+  screenTest(`our own events do not count as user activity${name}`, async (t) => {
     const { run } = await setup(t, {}, { FIREFOX_CLAUDE_IDLE_CMD: ownEventsOnly(late) });
     for (const [tool, args] of [['type', { ref: 'e1', text: 'ab' }], ['drag', { from: { x: 100, y: 100 }, to: { x: 800, y: 500 } }], ['key', { combo: 'Escape' }]]) {
       const r = await run(tool, args);
@@ -288,14 +293,14 @@ for (const [name, late] of [['', 0], [', also when a busy desktop notes them lat
   });
 }
 
-test('idle monitor unavailable: the guard is skipped', async (t) => {
+screenTest('idle monitor unavailable: the guard is skipped', async (t) => {
   const { run, of } = await setup(t, {}, { FIREFOX_CLAUDE_IDLE_CMD: '["/nonexistent/idle"]' });
   const r = await run('click', { ref: 'e1' });
   assert.equal(r.error, false, r.text);
   assert.equal(of('button').length, 1);
 });
 
-test('lagging page: the final verification waits for the late event', async (t) => {
+screenTest('lagging page: the final verification waits for the late event', async (t) => {
   const { state, run, of } = await setup(t);
   assert.equal((await run('hover', { x: 100, y: 600 })).error, false);
   const before = of('move').length;
@@ -306,14 +311,14 @@ test('lagging page: the final verification waits for the late event', async (t) 
   assert.equal(of('button').length, 1);
 });
 
-test('page lagging during calibration: the slow pass recovers', async (t) => {
+screenTest('page lagging during calibration: the slow pass recovers', async (t) => {
   const { run, of } = await setup(t, { lag: 80 });
   const r = await run('click', { ref: 'e1' });
   assert.equal(r.error, false, r.text);
   assert.equal(of('button').length, 1);
 });
 
-test('refuses when real input is switched off', async (t) => {
+screenTest('refuses when real input is switched off', async (t) => {
   const { run, commands } = await setup(t, { allowed: false });
   for (const [name, args] of [['click', { ref: 'e1' }], ['type', { text: 'x' }], ['key', { combo: 'Escape' }], ['scroll', {}]]) {
     assert.match((await run(name, args)).text, /turned off/);
@@ -321,12 +326,12 @@ test('refuses when real input is switched off', async (t) => {
   assert.equal(commands().length, 0);
 });
 
-test('helper that is not ready surfaces its error', async (t) => {
+screenTest('helper that is not ready surfaces its error', async (t) => {
   const { run } = await setup(t, {}, { FAKE_HELPER_NOT_READY: '1' });
   for (let i = 0; i < 2; i++) assert.match((await run('key', { combo: 'Escape' })).text, /No access to \/dev\/uinput.*setup-real-input/);
 });
 
-test('drag and scroll', async (t) => {
+screenTest('drag and scroll', async (t) => {
   const { run, commands, of } = await setup(t);
   let r = await run('drag', { from: { x: 100, y: 100 }, to: { x: 800, y: 500 } });
   assert.equal(r.error, false, r.text);

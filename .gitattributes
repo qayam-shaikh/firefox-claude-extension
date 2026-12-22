@@ -1,0 +1,2 @@
+# Tests and scripts read these files as text: keep the same line ends on Windows.
+* text=auto eol=lf

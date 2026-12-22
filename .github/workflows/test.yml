@@ -1,0 +1,34 @@
+# Unit tests only: the browser tests in test-e2e/ need a real Firefox.
+name: test
+on: [push, pull_request]
+
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, latest] # the lowest supported (engines in server/package.json) and the newest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash # Node 20 does not expand test/*.test.js itself
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: node --test test/*.test.js
+      - if: runner.os == 'Linux'
+        run: python3 -I test/test_trusted_input.py && python3 -I test/test_uinput_helper.py
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: latest
+      - run: npx --yes web-ext lint --source-dir extension
