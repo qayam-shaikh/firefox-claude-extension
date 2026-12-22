@@ -9,8 +9,6 @@ import { createBidi } from '../../server/bidi.js';
 const WS = 47919, HTTP = 8779, BIDI = 9339;
 const BASE = `http://127.0.0.1:${HTTP}`;
 const fixturesDir = fileURLToPath(new URL('./fixtures', import.meta.url));
-// What enable-trusted-input.sh sets; web-ext reads it from the environment.
-process.env.WEB_EXT_PREF = 'remote.prefs.recommended=false';
 
 let failed = 0;
 async function check(name, fn) {
@@ -40,6 +38,7 @@ async function run(label, firefoxArgs, body) {
   console.log(`\n== ${label}`);
   const h = await startHarness({
     wsPort: WS, httpPort: HTTP, fixturesDir, firefoxArgs,
+    prefs: { 'remote.prefs.recommended': false }, // what enable-trusted-input.sh sets
     env: { FIREFOX_CLAUDE_BIDI_PORT: String(BIDI) },
   });
   try { await body(h, helpers(h)); }
@@ -167,6 +166,25 @@ await run('with --remote-debugging-port', [`--remote-debugging-port=${BIDI}`], a
     assert.equal(await p.js('document.getElementById("text").value'), 'behind ü');
     assert.ok((await p.events('mouseover', 'hov')).some((e) => e.trusted), 'no hover');
     await tool('close_tab', { tabId: other });
+  });
+
+  await check('a page behind hears about focus and edits, a page in front hears it once', async () => {
+    const wanted = 'focus one, click one, input one, change one, blur one, focus two, input two, change two, blur two, focus btn, click btn';
+    const edits = async (id) => {
+      await js(id, 'log.length = 0');
+      trusted(await tool('click', { tabId: id, selector: '#one' }));
+      for (const key of ['x', 'Tab', 'y']) trusted(await tool('press_key', { tabId: id, key }));
+      trusted(await tool('click', { tabId: id, selector: '#btn' }));
+      return (await js(id, 'log.filter((e) => !/^focus(in|out) /.test(e))')).join(', ');
+    };
+    const js = async (id, code) => (await tool('eval_js', { tabId: id, code })).result;
+    const page = (await tool('new_tab', { url: `${BASE}/background.html` })).tabId;
+    await tool('wait_for', { tabId: page, selector: '#panel' });
+    assert.equal(await edits(page), wanted, 'in front');
+    const other = (await tool('new_tab', { url: `${BASE}/bidi2.html` })).tabId;
+    while (!await js(page, 'document.hidden')) await sleep(100);
+    assert.equal(await edits(page), wanted, 'behind');
+    for (const id of [other, page]) await tool('close_tab', { tabId: id });
   });
 
   await check('a click that navigates is not an error', async () => {

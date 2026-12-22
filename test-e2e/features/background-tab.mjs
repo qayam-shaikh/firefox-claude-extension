@@ -42,17 +42,31 @@ try {
     assert.deepEqual(await focusLog(), moved);
   });
 
+  const inShadow = async () => {
+    await click('#btn');
+    await log();
+    const [x, y] = await js('(() => { const r = host.shadowRoot.getElementById("s1").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()');
+    await tool('click', { tabId, x, y });
+    await press('a');
+    await press('Tab');
+    return (await log()).filter((e) => /^(focus|blur|change) /.test(e));
+  };
+  const inShadowLog = ['blur btn', 'focus host', 'focus s1', 'change s1', 'blur s1', 'focus s2'];
+  await check('in front: focus events inside a component come once', async () => assert.deepEqual(await inShadow(), inShadowLog));
+
   front = (await tool('new_tab', { url: `${BASE}/bidi2.html` })).tabId;
   await check('the tab goes to the background', async () => {
+    await log();
     assert.equal(await inFront(), front);
     while (!await js('document.hidden')) await sleep(100);
   });
   await check('in the background: the same focus events', async () => {
     await click('#one');
-    await log();
+    assert.deepEqual(await focusLog(), ['focus one', 'focusin one'], 'it already heard that it lost the focus');
     await click('#two');
     assert.deepEqual(await focusLog(), moved);
   });
+  await check('in the background: the same inside a component', async () => assert.deepEqual(await inShadow(), inShadowLog));
   await check('click: button, checkbox, link', async () => {
     await click('#btn');
     assert.ok((await log()).includes('click btn'));
@@ -96,6 +110,14 @@ try {
     await press('shift+Tab');
     assert.equal(await focused(), 'one');
     assert.ok(!(await focusLog()).some((e) => e.startsWith('change')), 'change without an edit');
+  });
+  await check('a field that the page focused itself', async () => {
+    await click('#btn');
+    await js('one.focus()');
+    await log();
+    await press('q');
+    await press('Tab');
+    assert.deepEqual(await focusLog(), ['blur btn', 'focusout btn', 'focus one', 'focusin one', 'change one', ...moved]);
   });
   await check('firefox_type: one change, focus events', async () => {
     await click('#btn');

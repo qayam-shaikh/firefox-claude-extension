@@ -141,5 +141,9 @@
     return out;
   }
 
+  // Real input can move the focus silently too (see __claudeTellFocus in content.js). By the
+  // time the button or key comes up it has moved, so tell the page then.
+  for (const type of ["mouseup", "keyup"]) window.addEventListener(type, (e) => { if (e.isTrusted) __claudeTellFocus(); }, true);
+
   __claudeRegister({ bidi_mark });
 })();

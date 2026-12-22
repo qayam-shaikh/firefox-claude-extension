@@ -6,31 +6,6 @@
 var __claudeHandlers = (typeof __claudeHandlers !== 'undefined' && __claudeHandlers) || {};
 function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
 
-// Moves the focus to an element, or away from the focused one with null. In a tab that
-// isn't in front, or while another program is in use, Firefox does this without telling
-// the page. Then the page gets the events from here, so sites that check a field when you
-// leave it still do.
-function __claudeFocus(to, options) {
-  const focused = () => {
-    let el = document.activeElement;
-    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
-    return el === document.body || el === document.documentElement ? null : el;
-  };
-  const from = focused();
-  let told = false;
-  const hear = () => { told = true; };
-  for (const type of ["focus", "blur"]) window.addEventListener(type, hear, true);
-  if (to) to.focus(options);
-  else if (from) from.blur();
-  for (const type of ["focus", "blur"]) window.removeEventListener(type, hear, true);
-  const now = focused();
-  if (told || now === from) return;
-  const send = (el, type, bubbles, relatedTarget) => el.dispatchEvent(new FocusEvent(type, { bubbles, composed: true, view: window, relatedTarget }));
-  // The blur event also makes Firefox send "change" if the field was edited.
-  if (from) { send(from, "blur", false, now); send(from, "focusout", true, now); }
-  if (now) { send(now, "focus", false, from); send(now, "focusin", true, from); }
-}
-
 (function () {
   if (window.__claudeBridgeInjected) return;
   window.__claudeBridgeInjected = true;
@@ -129,6 +104,33 @@ function __claudeFocus(to, options) {
     while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
     return el;
   }
+
+  // While the tab isn't in front, or another program is in use, Firefox moves the focus
+  // without telling the page. Sites that check a field when you leave it would not notice,
+  // so then the page gets the events from here. `known` is what it was last told.
+  const focused = () => { const el = deepActive(); return el === document.body || el === document.documentElement ? null : el; };
+  let known = document.hasFocus() ? focused() : null;
+  window.addEventListener("focus", () => { known = focused(); }, true);
+  window.addEventListener("blur", () => { known = null; }, true);
+
+  // Shared with the other content files. Does nothing if Firefox sent the events itself, as
+  // it does while the page has the focus (moves inside one shadow root are not heard above).
+  window.__claudeTellFocus = () => {
+    const from = known && known.isConnected ? known : null;
+    const to = known = focused();
+    if (to === from || document.hasFocus()) return;
+    const send = (el, type, bubbles, relatedTarget) => el.dispatchEvent(new FocusEvent(type, { bubbles, composed: true, view: window, relatedTarget }));
+    // The blur event also makes Firefox send "change" if the field was edited.
+    if (from) { send(from, "blur", false, to); send(from, "focusout", true, to); }
+    if (to) { send(to, "focus", false, from); send(to, "focusin", true, from); }
+  };
+
+  // Moves the focus to an element, or away from the focused one with null.
+  window.__claudeFocus = (to, options) => {
+    if (to) to.focus(options);
+    else if (focused()) focused().blur();
+    __claudeTellFocus();
+  };
 
   const CLICK_FOCUS = "input, select, textarea, button, a[href], area[href], summary, iframe, [tabindex], audio[controls], video[controls]";
 
@@ -494,7 +496,8 @@ function __claudeFocus(to, options) {
       json = w.JSON.stringify(res === undefined ? null : res);
     } catch (e) {
       if (e && /CSP|Content Security|blocked/i.test(String(e.message))) {
-        throw new Error("The page's Content Security Policy blocked running code in the page.");
+        // Not run in this content script instead: here it could reach other sites and our own settings.
+        throw new Error("This site's Content Security Policy doesn't allow running code in the page. Use the other tools instead, such as firefox_snapshot, firefox_get_text, firefox_click and firefox_form_input.");
       }
       throw new Error("Page code failed: " + (e && e.message ? e.message : String(e)));
     }

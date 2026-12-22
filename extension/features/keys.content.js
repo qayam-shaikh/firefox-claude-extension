@@ -712,6 +712,7 @@
     const { mods, main } = parseKey(String(p.key));
     const inFrame = /^I?FRAME$/.test(tag(deepActive()));
     if (inFrame) return { note: "The focus is inside a frame, which this mode can't send keys into. Nothing was pressed." };
+    __claudeTellFocus(); // the page may have put the focus here itself, without hearing of it
     const held = new Set();
     for (const m of mods) { held.add(m); emit("keydown", MODIFIER_KEYS[m], held); }
     let note;

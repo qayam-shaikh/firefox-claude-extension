@@ -29,8 +29,6 @@ const SKIPPED = Object.fromEntries(['click', 'hover', 'drag', 'scroll', 'type', 
   .map((n) => [`real_${n}`, "moves the user's real mouse / types on their real keyboard"]));
 // Tools answered by the MCP server alone: they never reach a page.
 const SERVER_ONLY = ['gif_status', 'gif_stop'];
-// What enable-trusted-input.sh sets; web-ext reads it from the environment.
-process.env.WEB_EXT_PREF = 'remote.prefs.recommended=false';
 
 let failed = 0;
 async function check(name, fn) {
@@ -274,6 +272,7 @@ async function start(config, extra = {}) {
     wsPort: WS_PORT, httpPort: HTTP_PORT, fixturesDir, patchExtension,
     config: { askBeforeNewSites: true, ...config },
     firefoxArgs: [`--remote-debugging-port=${BIDI_PORT}`],
+    prefs: { 'remote.prefs.recommended': false }, // what enable-trusted-input.sh sets
     env: { FIREFOX_CLAUDE_BIDI_PORT: String(BIDI_PORT) },
     ...extra,
   });

@@ -24,4 +24,10 @@
 <p id="words">alpha beta gamma</p>
 <label><input type="checkbox" id="box"> box</label>
 <a id="link" href="#there">link</a>
+<div id="host"></div>
+<script>
+  const host = document.getElementById('host');
+  host.attachShadow({ mode: 'open' }).innerHTML = '<input id="s1"> <input id="s2">';
+  for (const type of ['focus', 'blur', 'change']) host.shadowRoot.addEventListener(type, (e) => log.push(type + ' ' + e.target.id), true);
+</script>
 <div id="panel"><div>tall and wide</div></div>

@@ -26,24 +26,37 @@ function difference(real, ours) {
 }
 
 export async function startOracle({ wsPort, httpPort, bidiPort }) {
-  // What enable-trusted-input.sh sets; web-ext reads it from the environment.
-  process.env.WEB_EXT_PREF = 'remote.prefs.recommended=false';
   const base = `http://127.0.0.1:${httpPort}`;
   const only = process.env.ONLY && new RegExp(process.env.ONLY);
   const h = await startHarness({
     wsPort, httpPort, fixturesDir, firefoxArgs: [`--remote-debugging-port=${bidiPort}`],
+    prefs: { 'remote.prefs.recommended': false }, // what enable-trusted-input.sh sets
     env: { FIREFOX_CLAUDE_BIDI_PORT: String(bidiPort) },
   });
   const { tool } = h;
   let failed = 0, page = 0;
+  const firstTab = (await tool('list_tabs'))[0].tabId;
   const tabId = (await tool('new_tab', { url: `${base}/input.html` })).tabId;
   await tool('wait_for', { tabId, selector: '#pop' });
 
   const js = async (code, tab = tabId) => (await tool('eval_js', { tabId: tab, code })).result;
 
+  // Real Tab keys can leave the page for Firefox's own buttons. Then the next page doesn't
+  // have the focus either, and gets no focus or change events. Switching tabs gives it back.
+  async function ensureFocus() {
+    if (await js('document.hasFocus()')) return;
+    await tool('activate_tab', { tabId: firstTab });
+    await tool('activate_tab', { tabId });
+    for (let i = 0; !(await js('document.hasFocus()')); i++) {
+      assert.ok(i < 40, 'the test page did not get the focus');
+      await sleep(50);
+    }
+  }
+
   // A new URL every time, so it is always a full load.
   async function open(setup, file = 'input.html') {
     await tool('navigate', { tabId, url: `${base}/${file}?n=${++page}` });
+    await ensureFocus();
     await js(`${setup || ''}; log.length = 0; 0`);
   }
 
@@ -61,13 +74,14 @@ export async function startOracle({ wsPort, httpPort, bidiPort }) {
     } finally { clearTimeout(timer); }
   }
 
-  // Wait until smooth scrolling (real keys and wheels) has stopped.
+  // Wait until smooth scrolling (real keys and wheels) has stopped: three equal readings, each
+  // after drawing two frames, because on a busy computer a scroll can start late.
   async function settled() {
-    let last;
-    for (let i = 0; i < 40; i++) {
-      await sleep(i ? 120 : 60);
-      const now = show(await js('[scrollX, scrollY, ...[...document.querySelectorAll("[data-scroller]")].flatMap((e) => [e.scrollLeft, e.scrollTop])]'));
-      if (now === last) return;
+    let last, same = 0;
+    for (let i = 0; i < 40 && same < 2; i++) {
+      const now = show(await js(`new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done(
+        [scrollX, scrollY, ...[...document.querySelectorAll("[data-scroller]")].flatMap((e) => [e.scrollLeft, e.scrollTop])])))), 60))`));
+      same = now === last ? same + 1 : 0;
       last = now;
     }
   }

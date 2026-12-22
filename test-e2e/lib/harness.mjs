@@ -44,6 +44,7 @@ async function patchConfig(dir, values) {
 
 export async function startHarness({
   wsPort, httpPort, fixturesDir, startUrl, headless = true, firefoxArgs = [], config = {}, readyError,
+  prefs = {}, // about:config values for the throwaway profile
   env = {}, // extra environment variables for the MCP server process
   patchExtension = async (dir) => {}, // may edit the extension copy before Firefox starts
 }) {
@@ -118,6 +119,7 @@ export async function startHarness({
     const webExt = start('npx', ['--yes', 'web-ext', 'run', '--source-dir', extensionDir, '--no-input', '--arg=--new-instance',
       ...(headless ? ['--arg=--headless'] : []),
       ...firefoxArgs.map((a) => `--arg=${a}`),
+      ...Object.entries(prefs).map(([name, value]) => `--pref=${name}=${value}`),
       ...(startUrl ? ['--start-url', startUrl] : [])], { cwd: tmpDir, env: { ...process.env, TMPDIR: tmpDir }, stdio: ['ignore', 2, 2] });
 
     // Port 1: a test must never reach the user's own Firefox through trusted input.
