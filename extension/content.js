@@ -475,22 +475,64 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     }
   }
 
+  // Focuses, and gives pages that react to it a moment: a date picker opens in a timer and
+  // would then put the old text back over what we typed.
+  async function focusFor(el) {
+    if (deepActive() === el) return;
+    const watch = new MutationObserver(() => {});
+    watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+    __claudeFocus(el);
+    const reacted = watch.takeRecords().length;
+    watch.disconnect();
+    if (reacted) await sleep(50);
+  }
+
+  // execCommand, telling whether the page cancelled "beforeinput" to do the edit itself.
+  function editCommand(command, value) {
+    let before = null;
+    const seen = (e) => { before = e; };
+    window.addEventListener("beforeinput", seen, true);
+    try {
+      const done = document.execCommand(command, false, value);
+      return { done, cancelled: !!before && before.defaultPrevented };
+    } finally {
+      window.removeEventListener("beforeinput", seen, true);
+    }
+  }
+
+  const press = (key) => window.__claudePressKey({ key });
+
+  // The one way into rich text, for type and form_input.
   async function typeRich(el, text, clear, atCaret) {
     const lines = text.replace(/\r\n?/g, "\n");
     const sel = window.getSelection();
-    if (clear) sel.selectAllChildren(el);
-    else if (!atCaret || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) sel.collapse(...endOf(el));
-    // Editors that keep their own selection hear of this one from "selectionchange", a task later.
-    await nextTask();
+    const keep = !clear && atCaret && el.contains(sel.anchorNode) && el.contains(sel.focusNode);
+    const place = () => (clear ? sel.selectAllChildren(el) : sel.collapse(...endOf(el)));
+    const selected = () => [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset];
+    if (!keep) place();
+    const wanted = selected();
+    // Editors with their own selection hear of this one from "selectionchange", some only
+    // after a timer of their own. A timer of ours set now fires after theirs.
+    await sleep(50);
+    if (!keep && selected().some((v, i) => v !== wanted[i])) { // the page moved it
+      place();
+      await sleep(50);
+    }
     // Without the focus, execCommand would edit whatever else has the caret.
     if (deepActive() === editingHost(el) && el.contains(sel.anchorNode)) {
-      let done = true;
-      if (clear) {
-        done = document.execCommand("delete", false, null);
-        await nextTask();
+      // Line by line with Shift+Enter between, as trusted input types it: some editors turn
+      // a "\n" inside inserted text into a space. Over a selection, the text takes its place.
+      let done = true, cancelled = false;
+      for (const [i, line] of lines.split("\n").entries()) {
+        if (i) cancelled = (await press("shift+Enter")).cancelled || cancelled;
+        if (!line && (i || !clear)) continue;
+        const edit = line ? editCommand("insertText", line) : editCommand("delete");
+        cancelled = edit.cancelled || cancelled;
+        if (!i) done = edit.done;
+        if (!done && !cancelled) break;
       }
-      if (lines) done = document.execCommand("insertText", false, lines);
-      if (done) return;
+      // Cancelled: the editor has the text, so leave the page alone.
+      if (done || cancelled) return cancelled;
     }
     // Change the page directly, adding nodes so that existing formatting survives.
     const added = document.createDocumentFragment();
@@ -504,8 +546,67 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
       range.setStart(...endOf(el));
       range.insertNode(added);
     }
-    el.dispatchEvent(new InputEvent("input", { bubbles: true, data: lines, inputType: "insertText" }));
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: lines, inputType: "insertText" }));
   }
+
+  window.__claudeTypeRich = async (el, text, clear) => {
+    await focusFor(editingHost(el));
+    await typeRich(el, text, clear); // the caller waits before it reads the result
+  };
+
+  // ---- controls that keep their own text ----
+  const CODE_EDITOR = ".monaco-editor, .CodeMirror, .cm-editor, .ace_editor";
+
+  // A textarea that only stands in for an editor: it takes the keyboard but is not what you see.
+  function standIn(el) {
+    if (el.matches(".monaco-editor textarea.inputarea, textarea.ime-text-area, textarea.ace_text-input")) return true;
+    if (!el.getClientRects().length) return false; // simply hidden
+    const tiny = (n) => { const r = n.getBoundingClientRect(); return r.width < 8 || r.height < 8; };
+    return getComputedStyle(el).opacity === "0" || tiny(el) || tiny(el.parentElement);
+  }
+
+  // The element a code editor takes the keyboard with, given it or a part of the editor.
+  function codeInput(el) {
+    if (el.closest(".cm-content")) return el.closest(".cm-content");
+    if (el.tagName === "TEXTAREA") return standIn(el) ? el : null;
+    const editor = !/^(INPUT|SELECT)$/.test(el.tagName) && el.closest(CODE_EDITOR);
+    return (editor && [...editor.querySelectorAll("textarea, .cm-content")].find((n) => n.matches(".cm-content") || standIn(n))) || null;
+  }
+
+  // False when the page cancelled the paste, which is how an editor says it took it.
+  // Firefox fills the event's clipboardData from "dataType" and "data".
+  const paste = (el, text) => el.dispatchEvent(new ClipboardEvent("paste",
+    { bubbles: true, cancelable: true, composed: true, dataType: "text/plain", data: text }));
+
+  // Code editors take a paste themselves, and unlike typing it adds no brackets or indentation.
+  async function pasteCode(el, text, clear, aimed) {
+    await focusFor(el);
+    // Keys and text would otherwise land somewhere else.
+    if (deepActive() !== el) throw new Error("The editor could not take the focus. Try firefox_click on it first.");
+    const value = text.replace(/\r\n?/g, "\n");
+    if (!el.closest(".xterm")) { // in a terminal these keys mean something else
+      if (clear) await press("ctrl+a");
+      else if (aimed) await press("ctrl+End");
+    }
+    if (!value) { if (clear) await press("Delete"); return; }
+    if (paste(el, value)) document.execCommand("insertText", false, value);
+  }
+
+  // Date segments select themselves and take their digits from the keyboard only.
+  async function pressText(el, text, clear) {
+    await focusFor(el);
+    if (deepActive() !== el) throw new Error("The element could not take the focus. Try firefox_click on it first.");
+    if (clear) await press("Delete");
+    for (const key of text) await press(key); // the page may move on to the next segment
+  }
+
+  // How to type into a control that keeps its own text; null for ordinary ones.
+  window.__claudeOwnText = (el) => {
+    const code = codeInput(el);
+    if (code) return { el: code, type: "code editor", put: (text, clear, aimed) => pasteCode(code, text, clear, aimed) };
+    if (isRich(el) && el.getAttribute("role") === "spinbutton") return { el, type: "spinbutton", put: (text, clear) => pressText(el, text, clear) };
+    return null;
+  };
 
   // One Enter event as a keyboard sends it. False when the page cancelled it.
   function enterEvent(target, type) {
@@ -565,10 +666,17 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const aimed = findEl(p);
     const el = aimed || deepActive();
     if (!el || el === document.body) throw new Error("No element to type into. Pass a ref or selector.");
+    const own = window.__claudeOwnText(el);
+    if (own) {
+      own.el.scrollIntoView({ block: "center" });
+      await own.put(p.text, p.clear, !!aimed);
+      return p.submit ? submitTyped(own.el) : {};
+    }
     el.scrollIntoView({ block: "center" });
-    __claudeFocus(isRich(el) ? editingHost(el) : el);
+    await focusFor(isRich(el) ? editingHost(el) : el);
     if (isRich(el)) {
-      await typeRich(el, p.text, p.clear, !aimed);
+      // An editor that does the edit itself may draw it later: give it that moment.
+      if (await typeRich(el, p.text, p.clear, !aimed)) await sleep(50);
     } else if ("value" in el) {
       typePlain(el, p.text, p.clear, !aimed);
       el.dispatchEvent(new InputEvent("input", { bubbles: true, data: p.text, inputType: "insertText" }));

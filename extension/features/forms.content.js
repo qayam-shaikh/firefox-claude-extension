@@ -333,17 +333,7 @@
   async function setEditable(el, p, value) {
     const wanted = toText(value).replace(/\r\n?/g, "\n");
     const before = el.innerText;
-    __claudeFocus(el);
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-    const done = wanted === "" ? document.execCommand("delete", false, null) : document.execCommand("insertText", false, wanted);
-    if (!done || (squash(el.innerText) !== squash(wanted) && el.innerText === before)) {
-      el.textContent = wanted;
-      el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: wanted, inputType: "insertReplacementText" }));
-    }
+    await window.__claudeTypeRich(el, wanted, true);
     const now = await settle(el, p);
     if (!now) return replaced({ type: "contenteditable", value: wanted });
     const result = { type: "contenteditable", value: now.innerText };
@@ -354,9 +344,26 @@
     return result;
   }
 
+  // Code editors and date segments, typed into the way firefox_type does it.
+  async function setOwnText(own, p, value) {
+    const wanted = toText(value);
+    refuseLocked(own.el, "textarea");
+    own.el.scrollIntoView({ block: "center", behavior: "instant" });
+    const before = own.el.innerText;
+    await own.put(wanted, true, true);
+    // The editor's text is in its own model, which can't be read from here.
+    if (own.type === "code editor") return { type: own.type, value: wanted, note: "Check the editor's text with firefox_get_text or a screenshot." };
+    const now = await settle(own.el, p);
+    if (!now) return replaced({ type: own.type, value: wanted });
+    if (now.innerText === before && squash(before) !== squash(wanted)) throw new Error(REVERTED);
+    return { type: own.type, value: now.innerText };
+  }
+
   async function setControl(p) {
     if (p.value === undefined || p.value === null) throw new Error("A value is required.");
     const el = find(p);
+    const own = window.__claudeOwnText(el);
+    if (own) return setOwnText(own, p, p.value);
     const kind = kindOf(el);
     if (kind === "file") throw new Error("This is a file input. Use firefox_upload_file to attach files.");
     if (!kind || ["hidden", "button", "submit", "reset", "image"].includes(kind)) {
