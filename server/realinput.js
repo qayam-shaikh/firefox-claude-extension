@@ -93,8 +93,16 @@ export function untypable(text) {
 
 // ---- user activity ----
 
+/**
+ * Was there input newer than `since`, so not ours? `reading` = {ms idle, at: when it was read}.
+ * No reading counts as yes; callers that can live without the check must test for null first.
+ */
+export function userTouched(reading, since) {
+  return !reading || reading.ms + SLACK_MS < reading.at - since;
+}
+
 /** Reads ms since the last input event of ANY device (ours included); null when unavailable. */
-function idleSource() {
+export function idleSource() {
   const env = process.env.FIREFOX_CLAUDE_IDLE_CMD;
   const command = env ? JSON.parse(env) : IDLE_COMMAND;
   if (!Array.isArray(command) || !command.length) throw new Error('FIREFOX_CLAUDE_IDLE_CMD must be a JSON array');
@@ -216,14 +224,11 @@ export function createRealInput({ call, log = () => {}, idle = idleSource() }) {
     return null;
   }
 
-  // Input that is newer than `since` can't be ours.
-  const foreign = (reading, since) => reading.ms + SLACK_MS < reading.at - since;
-
   async function awaitHandsOff() {
     const end = Date.now() + QUIET_WAIT_MS;
     for (;;) {
       const r = await readIdle();
-      if (!r || r.ms >= QUIET_MS || !foreign(r, lastInjectAt)) break;
+      if (!r || r.ms >= QUIET_MS || !userTouched(r, lastInjectAt)) break;
       if (Date.now() >= end) throw new Error(IN_USE);
       await sleep(QUIET_POLL_MS);
     }
@@ -235,10 +240,13 @@ export function createRealInput({ call, log = () => {}, idle = idleSource() }) {
     const wait = lastInjectAt + GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
     const r = await readIdle();
-    if (r && foreign(r, Math.max(lastInjectAt, clearedAt))) throw new Error(TOOK_OVER);
+    if (r && userTouched(r, Math.max(lastInjectAt, clearedAt))) throw new Error(TOOK_OVER);
   }
 
+  // Check before every move, not once per step of the calibration: our own next event resets
+  // the idle time, so a touch not seen now is lost.
   const move = async (p) => {
+    await guard();
     await inject('move', p);
     position = p;
   };

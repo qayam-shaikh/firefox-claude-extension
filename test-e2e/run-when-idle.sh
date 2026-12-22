@@ -33,6 +33,8 @@ ready() {
 countdown() {
   local prev now
   prev="$(idle_ms)"
+  # A touch since ready() would leave a small value that every later one passes.
+  [[ -n "$prev" ]] && (( prev >= IDLE_MS )) || return 1
   note "Claude: real mouse test starts in 15s" "Move the mouse to cancel."
   for _ in {1..15}; do
     sleep 1
@@ -51,13 +53,15 @@ while (( SECONDS < deadline )); do
     continue
   fi
   say "idle: starting the 15s countdown"
+  # real.mjs stops if there is any input after this, also while Firefox is still starting.
+  away_since="$(date +%s%3N)"
   if ! countdown; then
     say "cancelled by activity or screen lock; waiting again"
     note "Cancelled — will retry when you're away"
     continue
   fi
   say "running test-e2e/real.mjs"
-  (cd "$root" && node test-e2e/real.mjs) 2>&1 | tee "$log"
+  (cd "$root" && FIREFOX_CLAUDE_AWAY_SINCE="$away_since" node test-e2e/real.mjs) 2>&1 | tee "$log"
   code=${PIPESTATUS[0]}
   say "test finished with exit code $code"
   if (( code == 3 )); then

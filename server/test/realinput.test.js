@@ -50,7 +50,7 @@ async function setup(t, opts = {}, env = {}) {
   const logFile = join(dir, 'helper.log');
   const commands = () => (existsSync(logFile)
     ? readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
-  const state = { covered: false, appFocused: true, allowed: true, mark: 0, focusChecks: 0, onFocus: null, lag: 0, keyWatch: 0, deliver: Infinity, ...opts };
+  const state = { covered: false, blind: 0, appFocused: true, allowed: true, mark: 0, focusChecks: 0, onFocus: null, lag: 0, keyWatch: 0, deliver: Infinity, ...opts };
   const idleFile = join(dir, 'idle');
   writeFileSync(idleFile, '100000'); // hands off unless a test says otherwise
 
@@ -65,7 +65,7 @@ async function setup(t, opts = {}, env = {}) {
       const p = toClient(c);
       // A lagging page only learns of a move `lag` ms after it happened.
       const fresh = state.lag ? c.t + state.lag >= state.markAt && c.t + state.lag <= now : i >= state.mark;
-      if (fresh && moved && !state.covered && p.x >= 0 && p.y >= 0 && p.x < VIEW.innerWidth && p.y < VIEW.innerHeight) seen = p;
+      if (fresh && moved && !state.covered && i >= state.blind && p.x >= 0 && p.y >= 0 && p.x < VIEW.innerWidth && p.y < VIEW.innerHeight) seen = p;
     });
     if (!seen) return { seen: false };
     return { seen: true, clientX: seen.x, clientY: seen.y, isTrusted: true, onTarget: Math.abs(seen.x - BUTTON.x) < 40 && Math.abs(seen.y - BUTTON.y) < 15 };
@@ -211,6 +211,57 @@ test('user active mid-drag: the button is released and the drag fails', async (t
   assert.match(r.text, /You moved the mouse or typed, so I stopped/);
   assert.deepEqual(of('button').map((c) => c.action), ['down', 'up']);
   assert.equal(commands().at(-1).action, 'up'); // no further movement
+});
+
+// Probes are two moves each; the first grid point the simulated page can see starts the fit.
+const onPage = (p) => p.x >= 0 && p.y >= 0 && p.x < VIEW.innerWidth && p.y < VIEW.innerHeight;
+const firstSeen = gridPoints().findIndex((d) => onPage(toClient(d)));
+const lastMoveOfProbe = (n) => 2 * n; // n counts from 1
+
+for (const [name, nth, opts] of [
+  // blind: the page sees nothing for the first 30 moves, so the grid search goes on and on.
+  ['in the middle of the grid', 11, { blind: 30 }],
+  ['during the second probe', lastMoveOfProbe(firstSeen + 2) - 1, {}],
+  ['during the far probe', lastMoveOfProbe(firstSeen + 3) - 1, {}],
+]) {
+  for (const brief of [false, true]) {
+    test(`user ${brief ? 'briefly ' : ''}touches the mouse ${name}: stops at once, nothing pressed`, async (t) => {
+      const { run, of } = await setup(t, opts, { FAKE_USER_ON: JSON.stringify({ cmd: 'move', nth, brief }) });
+      const r = await run('click', { ref: 'e1' });
+      assert.equal(r.text, 'You moved the mouse or typed, so I stopped.');
+      assert.ok(of('move').length <= nth + 1, `${of('move').length - nth} moves after the touch`);
+      assert.equal(of('button').length, 0);
+    });
+  }
+}
+
+test('brief touch while dragging: stops at once and releases the button', async (t) => {
+  // Find the first move made with the button down in an untouched drag.
+  const args = { from: { x: 100, y: 100 }, to: { x: 800, y: 500 } };
+  const clean = await setup(t);
+  assert.equal((await clean.run('drag', args)).error, false);
+  const all = clean.commands();
+  const down = all.findIndex((c) => c.action === 'down');
+  const nth = all.slice(0, down).filter((c) => c.cmd === 'move').length + 2;
+
+  const { run, commands } = await setup(t, {}, { FAKE_USER_ON: JSON.stringify({ cmd: 'move', nth, brief: true }) });
+  const r = await run('drag', args);
+  assert.equal(r.text, 'You moved the mouse or typed, so I stopped.');
+  const sent = commands();
+  const touch = sent.indexOf(sent.filter((c) => c.cmd === 'move')[nth - 1]);
+  assert.deepEqual(sent.slice(touch + 1).map((c) => c.action), ['up']);
+});
+
+test('the live test can tell its own input from the user\'s', async () => {
+  const { userTouched } = await import('../realinput.js');
+  const at = 1_000_000;
+  const since = at - 60_000; // test started, or our last real input returned, a minute ago
+  assert.equal(userTouched({ ms: 200_000, at }, since), false); // away all along
+  assert.equal(userTouched({ ms: 60_000, at }, since), false);  // that input was ours
+  assert.equal(userTouched({ ms: 8_000, at }, since), true);    // touched, then paused
+  assert.equal(userTouched({ ms: 0, at }, since), true);
+  assert.equal(userTouched({ ms: 10, at }, at + 500), false);   // still inside the launch grace
+  assert.equal(userTouched(null, since), true);                 // can't tell: don't move the mouse
 });
 
 test('user active mid-typing: typing stops', async (t) => {

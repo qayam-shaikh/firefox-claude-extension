@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { idleSource, userTouched } from '../server/realinput.js';
 import { startHarness } from './lib/harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -11,17 +12,47 @@ const WS_PORT = 47901; // not 47823: a running Claude session already holds that
 const HTTP_PORT = 8766;
 const BASE = `http://127.0.0.1:${HTTP_PORT}`;
 
+// The user must have been away since this moment. run-when-idle.sh passes the start of its
+// countdown; by hand, allow a second for the Enter key that launched the test to come up.
+const AWAY_SINCE = Number(process.env.FIREFOX_CLAUDE_AWAY_SINCE) || Date.now() + 1000;
+
 let harness = null;
+let idle = null;
+let lastOwnAt = AWAY_SINCE; // any input after this is the user's: set again after each real_* call
+let realStarted = false;
 let aborted = false;
 let userActive = false; // the real-input guard tripped: stop, don't fight the user
-const USER_ACTIVITY = /You moved the mouse or typed|You're using the mouse/;
+const USER_ACTIVITY = /You moved the mouse or typed|You're using the mouse|whether you're using the computer/;
+const USER_THERE = "You used the mouse or keyboard (or the idle time can't be read), so the live test stopped.";
 
 // The harness cleans up and exits on these; here we only stop testing and skip the summary.
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { aborted = true; });
 
+// The server only guards while a tool runs, and accepts a user who paused for a second.
+// Between tools it is up to us: one touch ends the whole run.
+async function stillAway() {
+  if (!userActive) {
+    const before = Date.now();
+    const ms = await idle();
+    const reading = typeof ms === 'number' ? { ms, at: (before + Date.now()) / 2 } : null;
+    userActive = userTouched(reading, lastOwnAt);
+  }
+  if (userActive) throw new Error(USER_THERE);
+}
+
 async function J(name, args) {
   if (aborted) throw new Error('aborted');
-  return harness.tool(name, args);
+  await stillAway();
+  const real = name.startsWith('real_');
+  if (real) realStarted = true;
+  try {
+    return await harness.tool(name, args);
+  } catch (e) {
+    if (USER_ACTIVITY.test(e.message)) userActive = true; // even if the caller swallows it
+    throw e;
+  } finally {
+    if (real) lastOwnAt = Date.now();
+  }
 }
 
 const results = {};
@@ -32,7 +63,6 @@ async function check(name, fn) {
   catch (e) {
     results[name] = 'FAIL';
     console.log(`FAIL ${name}: ${e.message}`);
-    if (USER_ACTIVITY.test(e.message)) userActive = true;
   }
 }
 
@@ -166,6 +196,8 @@ async function tests(tabId) {
 
 async function main() {
   delete process.env.FIREFOX_CLAUDE_IDLE_CMD; // this test must use the real idle monitor
+  idle = idleSource();
+  process.stderr.write('Real input test: keep your hands off the mouse and keyboard from now on.\n');
   // Visible Firefox.
   harness = await startHarness({ wsPort: WS_PORT, httpPort: HTTP_PORT, fixturesDir: here, startUrl: BASE + '/real.html', headless: false });
 
@@ -183,6 +215,7 @@ async function main() {
   for (let n = 5; n > 0; n--) {
     process.stderr.write(`${n}..`);
     await sleep(1000);
+    await stillAway();
   }
   process.stderr.write(' ***\n\n');
 
@@ -194,9 +227,11 @@ try {
   await main();
 } catch (e) {
   fatal = true;
-  console.error('FATAL:', e.message);
+  if (!userActive) console.error('FATAL:', e.message);
 } finally {
-  if (!aborted) {
+  if (!aborted && userActive && !realStarted) {
+    console.log("\nYou're using the computer, so the real input test didn't run. Nothing was moved or typed.");
+  } else if (!aborted) {
     console.log('\n=== SUMMARY ===');
     for (const n of names) console.log((results[n] ?? 'FAIL (not run)').padEnd(15), n);
     if (userActive) console.log('ABORTED: user activity');
