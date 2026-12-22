@@ -79,6 +79,22 @@ async function nativeDrop() {
   assert.deepEqual(log.at(-1), { type: 'dragend', at: 'card', effect: 'move' });
 }
 
+async function slowList() {
+  await drag('#w1', '#w4');
+  assert.equal(await js('[...$("slow").children].map((li) => li.textContent).join("")'), '2341');
+}
+
+async function restsBeforeRelease() {
+  await drag('#map', await js('(() => { const r = $("map").getBoundingClientRect(); return { x: r.right - 10, y: r.top + 30 }; })()'));
+  const { rested } = await state('map');
+  assert.ok(rested >= 80, `let go ${rested} ms after the last move`);
+}
+
+async function lateStart() {
+  await drag('#l1', '#l3');
+  assert.equal((await state('late')).order, 'l2 l3 l1');
+}
+
 try {
   tabId = (await tool('new_tab', { url: `${BASE}/drag.html` })).tabId;
 
@@ -110,6 +126,9 @@ try {
     await drag('#plain', '#right');
     assert.equal(await js('document.getElementById("plain").parentElement.id'), 'right');
   });
+  await check('a sortable list that ignores dragover while items move', slowList);
+  await check('the pointer rests before letting go', restsBeforeRelease);
+  await check('a library that starts the drag in a timer', lateStart);
   await check('a target that refuses the drop', async () => {
     const r = await drag('#card', '#refuse');
     assert.match(r.note ?? '', /didn't accept the drop/);
@@ -135,6 +154,9 @@ try {
   await check('in the background: slider that captures the pointer', behind(captureSlider));
   await check('in the background: click on something that captures the pointer', behind(captureClick));
   await check('in the background: sortable list', behind(sortable));
+  await check('in the background: sortable list that ignores dragover', behind(slowList));
+  await check('in the background: rest before letting go', behind(restsBeforeRelease));
+  await check('in the background: library that starts in a timer', behind(lateStart));
 } catch (e) {
   failed++;
   console.log(`FAIL setup: ${e.stack}`);

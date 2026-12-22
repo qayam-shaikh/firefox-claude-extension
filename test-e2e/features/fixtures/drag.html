@@ -25,8 +25,14 @@
 </div>
 <div id="host" style="margin: 6px 10px; width: 420px"></div>
 
+<div class="row">
+  <ul id="slow"><li draggable="true" id="w1">1</li><li draggable="true" id="w2">2</li><li draggable="true" id="w3">3</li><li draggable="true" id="w4">4</li></ul>
+  <div id="map" style="width: 420px; height: 60px; background: #cde"></div>
+  <ul id="late"><li id="l1">one</li><li id="l2">two</li><li id="l3">three</li></ul>
+</div>
+
 <script>
-  const state = { doc: {}, cap: {}, img: {}, sort: {}, dnd: [], shadow: [] };
+  const state = { map: {}, late: {}, doc: {}, cap: {}, img: {}, sort: {}, dnd: [], shadow: [] };
   const $ = (id) => document.getElementById(id);
   const place = (thumb, track, clientX) => {
     const r = track.getBoundingClientRect();
@@ -126,6 +132,41 @@
       });
     }
   }
+
+  // SortableJS style: the list follows dragover, and ignores it while items are still moving.
+  let dragged = null, moving = 0;
+  $('slow').addEventListener('dragstart', (e) => { dragged = e.target; e.dataTransfer.setData('text/plain', e.target.id); });
+  $('slow').addEventListener('dragover', (e) => {
+    e.preventDefault();
+    const over = e.target.closest('li');
+    if (!over || over === dragged || Date.now() < moving) return;
+    over[dragged.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before'](dragged);
+    moving = Date.now() + 150;
+  });
+
+  // Map style: how long the pointer had rested when it let go decides whether it flings.
+  let movedAt = 0;
+  $('map').addEventListener('pointerdown', () => { state.map = { down: true }; });
+  addEventListener('pointermove', () => { movedAt = performance.now(); }, true);
+  addEventListener('pointerup', () => { if (state.map.down) state.map = { down: false, rested: performance.now() - movedAt }; }, true);
+
+  // A library that starts the drag in a timer after the first move.
+  $('late').addEventListener('pointerdown', (e) => {
+    const item = e.target.closest('li');
+    let started = false, ready = false;
+    const move = (ev) => {
+      if (!started) { started = true; setTimeout(() => { ready = true; }, 10); }
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#late li');
+      if (ready && over && over !== item) over.after(item);
+    };
+    const up = () => {
+      state.late.order = [...$('late').children].map((li) => li.id).join(' ');
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+  });
 
   // Cells inside an open shadow root that react to whatever the pointer is over.
   const root = $('host').attachShadow({ mode: 'open' });

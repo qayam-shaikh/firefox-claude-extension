@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>pointer fixture</title>
+<style>
+  body { margin: 0; font: 14px/20px monospace; user-select: none; }
+  .box { margin: 10px; padding: 10px; width: 300px; background: #eee; }
+  button { font: inherit; }
+  /* Things that only CSS opens on hover, written the ways sites write them. */
+  .menu ul { display: none; }
+  .menu:hover ul { display: block; }
+  .nested { span { visibility: hidden; } &:hover span { visibility: visible; } }
+  @media screen { .group-tip:is(:where(.group):hover *) { opacity: 0; } .late:is(:where(.group):hover *) { opacity: 1; } }
+  .late { opacity: 0; }
+  .tip::after { content: "tooltip"; display: none; }
+  .tip:hover::after { display: inline; }
+  .fade:hover { opacity: .8; }
+  .paint:hover b { color: red; }
+  .paint b { opacity: 1; }
+  .scripted ul { display: none; }
+  .scripted:hover ul, .scripted.open ul { display: block; }
+  .row > * { display: inline-block; vertical-align: top; margin: 0 8px; }
+  .row ul { margin: 0; }
+  #under { position: relative; }
+  #cookie { position: absolute; margin-top: -30px; width: 200px; height: 30px; background: #fc8; }
+  #styled { position: relative; display: inline-block; }
+  #styled span { position: absolute; inset: 0; background: #9cf; }
+  #gone { display: none; }
+</style>
+<div class="box" id="wrapA"><button id="a"><b id="ab">A</b></button></div>
+<div class="box" id="wrapB"><button id="b">B</button></div>
+<div id="host" class="box"></div>
+<div class="row">
+  <div class="menu"><span id="css">CSS menu</span><ul><li><a href="#picked" id="item">Item</a></li></ul></div>
+  <div class="nested" id="nested">nested <span>more</span></div>
+  <div class="group" id="tailwind">group <i class="late">late</i></div>
+  <div class="tip" id="tip">tip</div>
+  <div id="shadowmenu"></div>
+  <div class="fade" id="fade">fade</div>
+  <div class="paint" id="paint">paint <b>bold</b></div>
+  <div class="scripted" id="scripted">scripted<ul><li>one</li></ul></div>
+</div>
+<div class="row">
+  <div><button id="under">under the banner</button><div id="cookie">cookie banner</div></div>
+  <label id="styled"><input type="checkbox" id="hiddenbox"><span></span></label>
+  <button id="filled"><span>inside</span></button>
+  <button id="gone">gone</button>
+</div>
+<input type="range" id="range"> <input type="range" id="follows">
+<script>
+  window.log = [];
+  host.attachShadow({ mode: "open" }).innerHTML = '<div id="inner"><button id="s">S</button></div>';
+  shadowmenu.attachShadow({ mode: "open" }).innerHTML = "<style>em { display: none } :host(:hover) em, div:hover em { display: inline }</style><div id=sm>shadow menu <em>inside</em></div>";
+  scripted.addEventListener("mouseenter", () => scripted.classList.add("open"));
+  follows.addEventListener("pointermove", (e) => { if (e.buttons) follows.value = 90; });
+  window.state = () => ({});
+  const name = (n) => (n && n.nodeType === 1 ? n.id || n.localName : null);
+  for (const k of ["pointer", "mouse"]) for (const t of ["over", "out", "enter", "leave", "move", "down", "up"]) {
+    const note = (e) => log.push([e.type, name(e.composedPath()[0]), name(e.relatedTarget), e.button, e.buttons].join(" "));
+    addEventListener(k + t, note, true);
+    // Crossings inside the component never reach the window.
+    for (const el of host.shadowRoot.querySelectorAll("*")) el.addEventListener(k + t, (e) => { if (e.relatedTarget?.getRootNode() === host.shadowRoot) note(e); });
+  }
+  addEventListener("click", (e) => log.push("click " + name(e.target)), true);
+</script>

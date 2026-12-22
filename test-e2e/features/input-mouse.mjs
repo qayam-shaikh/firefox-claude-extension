@@ -146,7 +146,7 @@ try {
   await check('a click on a select or slider says what to use', async () => {
     await open();
     assert.match((await click({ selector: '#sel' })).note, /firefox_select_option/);
-    assert.match((await click({ selector: '#range' })).note, /firefox_press_key/);
+    assert.match((await click({ selector: '#range' })).note, /firefox_form_input/);
   });
 
   await check('scroll: ref plus dy scrolls that element, and reports the distance', async () => {
@@ -185,6 +185,76 @@ try {
     assert.deepEqual((await scroll({})).scrolled, { x: 0, y: 600 });
     await scroll({ selector: '#link' });
     assert.ok(await js('scrollY < 600'));
+  });
+
+  // ---- the pointer keeps its place between calls ----
+  const P = 'pointer.html';
+  const H = (selector) => ['hover', { selector }];
+  await compare('hover one button, then another', null, [H('#a'), H('#b')], undefined, P);
+  await compare('hover into a button and back out to it', null, [H('#ab'), ['hover', { x: 25, y: 30 }]], undefined, P);
+  const inside = await (async () => {
+    await open(null, P);
+    return js('(() => { const r = host.shadowRoot.getElementById("s").getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()');
+  })();
+  await compare('hover into a component and out again', null, [H('#a'), ['hover', inside], H('#b')], undefined, P);
+  await compare('click, then hover elsewhere', null, [C('#a'), H('#b')], undefined, P);
+  // The drags take different steps (and only the real one ends in a click), so what follows the release is compared.
+  const released = (log) => log.slice(log.findIndex((e) => e.startsWith('mouseup ')) + 1).filter((e) => e !== 'click body');
+  await compare('drag, then click elsewhere', null, [['drag', { from: { selector: '#a' }, to: { selector: '#b' } }], C('#a')], released, P);
+
+  await check('the element under the pointer removed in between: its parents still hear it leave', async () => {
+    await open(null, P);
+    await tool('hover', { tabId, selector: '#a', mode: 'dom' });
+    await js('a.remove(); log.length = 0');
+    await tool('hover', { tabId, selector: '#b', mode: 'dom' });
+    const got = await js('log');
+    for (const want of ['pointerleave wrapA b -1 0', 'mouseleave wrapA b 0 0', 'mouseenter wrapB wrapA 0 0']) assert.ok(got.includes(want), want + ' missing: ' + got.join(', '));
+    assert.ok(!got.some((e) => / (a|ab) /.test(e.split(' ').slice(0, 2).join(' ') + ' ')), got.join(', '));
+  });
+
+  // ---- notes: said when a user would get something else, and only then ----
+  const hoverNote = async (selector) => (await tool('hover', { tabId, selector, mode: 'dom' })).note;
+  await check('hover says when only CSS :hover would show something', async () => {
+    await open(null, P);
+    for (const [selector, shown] of [['#css', '<ul> "Item"'], ['#nested', '<span> "more"'], ['#tailwind', '<i.late> "late"'], ['#tip', '<div.tip#tip>'], ['#shadowmenu', '<em> "inside"']]) {
+      const note = await hoverNote(selector);
+      assert.match(note ?? '', /on hover with CSS only.*Click the hidden item/, selector);
+      assert.ok(note.includes(shown.replace('.tip#tip', '#tip')), selector + ': ' + note);
+    }
+  });
+  await check('hover stays quiet when nothing is left hidden', async () => {
+    await open(null, P);
+    for (const selector of ['#a', '#fade', '#paint', '#scripted']) assert.equal(await hoverNote(selector), undefined, selector);
+  });
+  await check('a click on a covered element names what covers it', async () => {
+    await open(null, P);
+    const r = await tool('click', { tabId, selector: '#under', mode: 'dom' });
+    assert.match(r.note ?? '', /covers this element: <div#cookie> "cookie banner".*real click would hit that/);
+    assert.ok(await js('log.includes("click under")'), 'the click did not reach the element');
+  });
+  await check('no covered note for a styled checkbox, own content, a point or a hidden element', async () => {
+    await open(null, P);
+    for (const args of [{ selector: '#hiddenbox' }, { selector: '#filled' }, { selector: '#gone' }, { x: 40, y: 30 }]) {
+      assert.equal((await tool('click', { tabId, mode: 'dom', ...args })).note, undefined, show(args));
+    }
+  });
+  await check('a drag that leaves a range input where it was says what to use', async () => {
+    await open(null, P);
+    const slide = async (id) => (await tool('drag', { tabId, from: { selector: id }, to: { selector: '#b' }, mode: 'dom' })).note;
+    assert.match(await slide('#range') ?? '', /firefox_form_input/);
+    assert.equal(await slide('#follows'), undefined, 'the page moved this one');
+    assert.equal(await slide('#a'), undefined);
+  });
+  await check('go_back and go_forward say when there is no page to go to', async () => {
+    const other = (await tool('new_tab', { url: `${base}/pointer.html?first` })).tabId;
+    await tool('wait_for', { tabId: other, selector: '#a' });
+    const go = async (name) => (await tool(name, { tabId: other })).note;
+    assert.match(await go('go_back') ?? '', /nothing to go back to/);
+    assert.match(await go('go_forward') ?? '', /nothing to go forward to/);
+    await tool('navigate', { tabId: other, url: `${base}/pointer.html?second` });
+    await tool('eval_js', { tabId: other, code: 'location.hash = "part"; 0' });
+    for (const name of ['go_back', 'go_back', 'go_forward', 'go_forward']) assert.equal(await go(name), undefined, name);
+    await tool('close_tab', { tabId: other });
   });
 
   o.leavesPage();

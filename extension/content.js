@@ -109,6 +109,43 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return false;
   }
 
+  // ---- the pointer: one place for click, hover and drag ----
+  // el and everything around it.
+  const chain = (el) => { const out = []; for (let n = el; n; n = parentOf(n)) out.push(n); return out; };
+  window.__claudeChain = chain;
+
+  // What the pointer was last over, with its parents: they are who hears it leave, also when
+  // the element itself is gone by then.
+  let under = [];
+
+  // The pointer goes to `next`, with Firefox's events in Firefox's order. `init` is what they
+  // all carry. `mouse` is false while a cancelled pointerdown silences the mouse events;
+  // `moves` is false when only what is under the resting pointer changed.
+  function pointerTo(next, init, pointerId, mouse = true, moves = true) {
+    const was = under.filter((n) => n.isConnected), now = chain(next);
+    const prev = was[0] || null;
+    under = now;
+    const pointer = { pointerId, pointerType: "mouse", isPrimary: true, pressure: init.buttons ? 0.5 : 0, button: -1 };
+    for (const kind of mouse ? ["pointer", "mouse"] : ["pointer"]) {
+      const send = (el, type, relatedTarget) => {
+        const bubbles = !/enter|leave/.test(type);
+        // A real enter or leave stays inside its shadow root, hence composed.
+        const all = Object.assign({}, init, { bubbles, cancelable: bubbles, composed: bubbles, view: window, relatedTarget });
+        el.dispatchEvent(kind === "pointer" ? new PointerEvent(kind + type, Object.assign(all, pointer)) : new MouseEvent(kind + type, all));
+      };
+      if (prev !== next) {
+        if (prev) {
+          send(prev, "out", next);
+          for (const el of was) if (!now.includes(el)) send(el, "leave", next);
+        }
+        send(next, "over", prev);
+        for (const el of [...now].reverse()) if (!was.includes(el)) send(el, "enter", prev);
+      }
+      if (moves) send(next, "move");
+    }
+  }
+  window.__claudePointer = pointerTo;
+
   function deepActive() {
     let el = document.activeElement;
     while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
@@ -273,15 +310,8 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const code = BUTTONS[button];
     const down = { button: code, buttons: BUTTON_BITS[button] };
     const up = { button: code, buttons: 0 };
-    const still = { button: 0, buttons: 0 };
-    const enter = { bubbles: false, cancelable: false };
 
-    pointer("pointerover", still);
-    pointer("pointerenter", Object.assign({}, still, enter));
-    send("mouseover", still);
-    send("mouseenter", Object.assign({}, still, enter));
-    pointer("pointermove", still);
-    send("mousemove", still);
+    pointerTo(target, Object.assign({}, base, { button: 0, buttons: 0 }), 0);
 
     const disabled = !!closestUp(target, ":disabled:not(fieldset)");
     for (let n = 1; n <= count; n++) {
@@ -311,6 +341,27 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return disabled;
   }
 
+  // Enough of an element to find it again: tag, id or class, and its first words.
+  function describe(el) {
+    const mark = el.id ? "#" + el.id : el.classList[0] ? "." + el.classList[0] : "";
+    const words = (el.textContent || "").trim().split(/\s+/).slice(0, 5).join(" ").slice(0, 40);
+    return "<" + el.localName + mark + ">" + (words ? ' "' + words + '"' : "");
+  }
+  window.__claudeDescribe = describe;
+
+  // The click goes to the element it names, also where a real one would not reach it.
+  function coverNote(el, hit, x, y) {
+    if (!hit || holds(el, hit) || holds(hit, el)) return undefined;
+    // A styled checkbox is covered by parts of its own label.
+    if (Array.from(el.labels || []).some((label) => holds(label, hit))) return undefined;
+    // Something hidden or off screen is not "covered".
+    const r = el.getBoundingClientRect();
+    if (!el.checkVisibility({ visibilityProperty: true }) || !r.width || !r.height || x < r.left || x > r.right || y < r.top || y > r.bottom) return undefined;
+    let cover = hit;
+    while (!cover.id && !cover.classList.length && cover.parentElement && !holds(cover.parentElement, el)) cover = cover.parentElement;
+    return "Something else covers this element: " + describe(cover) + ". The click was still sent to the element, but a real click would hit that instead.";
+  }
+
   function clickNote(target, button, held, disabled) {
     if (disabled) return "The element is disabled, so the click did nothing.";
     const link = closestUp(target, LINK);
@@ -323,7 +374,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const control = closestUp(target, "select, input") || (labelOf(target) || {}).control;
     if (control && control.tagName === "SELECT") return "A synthetic click can't open the dropdown; use firefox_select_option.";
     if (control && control.tagName === "INPUT" && /^(file|color)$/.test(control.type)) return "A synthetic click can't open the native picker.";
-    if (control && control.tagName === "INPUT" && control.type === "range") return "A synthetic click does not move a slider; use firefox_press_key with the arrow keys.";
+    if (control && control.tagName === "INPUT" && control.type === "range") return "A synthetic click does not move a slider; set it with firefox_form_input.";
     return undefined;
   }
 
@@ -338,6 +389,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     let el = findEl(p);
     let target;
     let x, y;
+    let covered;
     if (el) {
       let r = el.getBoundingClientRect();
       if (r.left < 0 || r.top < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight) {
@@ -350,6 +402,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
       // What a real click there would hit, if that is part of the element.
       const hit = deepFromPoint(x, y);
       target = hit && holds(el, hit) ? hit : el;
+      covered = coverNote(el, hit, x, y);
     } else if (typeof p.x === "number" && typeof p.y === "number") {
       x = p.x; y = p.y;
       target = deepFromPoint(x, y);
@@ -377,7 +430,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
       if (newTab) window.removeEventListener("click", stay, true);
     }
     for (const m of [...down].reverse()) { down.delete(m); modifierKey("keyup", m, down); }
-    const note = clickNote(target, button, held, disabled);
+    const note = [covered, clickNote(target, button, held, disabled)].filter(Boolean).join(" ");
     return note ? { note } : {};
   }
 

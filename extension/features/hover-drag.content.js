@@ -39,30 +39,106 @@
     return el.dispatchEvent(new (Ctor || MouseEvent)(type, Object.assign({ bubbles, cancelable: bubbles, composed: true, view: window }, init)));
   }
 
-  const at = (p, buttons) => ({ clientX: p.x, clientY: p.y, button: 0, buttons });
-
-  function enter(p, buttons) {
-    fire(p.el, "pointerover", at(p, buttons), PointerEvent);
-    fire(p.el, "pointerenter", at(p, buttons), PointerEvent);
-    fire(p.el, "mouseover", at(p, buttons));
-    fire(p.el, "mouseenter", at(p, buttons));
-    fire(p.el, "pointermove", at(p, buttons), PointerEvent);
-    fire(p.el, "mousemove", at(p, buttons));
-  }
-
   function scrollTo(spec) {
     const el = findEl(spec);
     if (el) el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
   }
 
+  // What a real pointer at the element's centre would be over, if that is part of it.
+  function hitIn({ el, x, y }) {
+    const hit = deepFromPoint(x, y);
+    return hit && __claudeChain(hit).includes(el) ? hit : el;
+  }
+
   function hover(p) {
     scrollTo(p);
-    enter(resolve(p, "hover"), 0);
-    return {};
+    const spot = resolve(p, "hover");
+    const target = hitIn(spot);
+    __claudePointer(target, eventAt(spot, spot, { buttons: 0 }), 0);
+    const note = hoverNote(target);
+    return note ? { note } : {};
+  }
+
+  // Selectors of a list, without splitting inside :is(a, b).
+  function selectors(list) {
+    const out = [""];
+    let depth = 0;
+    for (const c of list) {
+      if (c === "(") depth++;
+      else if (c === ")") depth--;
+      if (c === "," && !depth) out.push("");
+      else out[out.length - 1] += c;
+    }
+    return out.map((s) => s.trim());
+  }
+
+  const SHOWS = ["display", "visibility", "opacity", "height", "max-height", "transform", "clip-path", "left", "top"];
+
+  // The :hover selectors of the style rules we can read that may show something.
+  function hoverRules(rules, parents, out) {
+    for (const rule of rules) {
+      if (rule.media && !window.matchMedia(rule.media.mediaText).matches) continue;
+      let own = parents;
+      if (rule.selectorText) {
+        // Nested rules name their parent "&".
+        own = selectors(rule.selectorText).flatMap((s) => (s.includes("&") ? parents.map((up) => s.replaceAll("&", up)) : [s]));
+      }
+      // Declarations inside a nested @media have no selector of their own.
+      if (rule.style && SHOWS.some((name) => rule.style.getPropertyValue(name))) {
+        out.push(...own.filter((s) => s.includes(":hover") && !/:not\([^)]*:hover/.test(s)));
+      }
+      try {
+        const inner = rule.styleSheet ? rule.styleSheet.cssRules : rule.cssRules;
+        if (inner) hoverRules(inner, own, out);
+      } catch (e) { /* from another origin */ }
+    }
+  }
+
+  function hidden(el, pseudo) {
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return true;
+    const cs = getComputedStyle(el, pseudo);
+    if (pseudo) return cs.content === "none" || cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0";
+    const r = el.getBoundingClientRect();
+    return r.width < 2 || r.height < 2 || r.right + window.scrollX <= 0 || r.bottom + window.scrollY <= 0 || cs.clipPath !== "none";
+  }
+
+  // Script can't make anything match :hover, so say when the page's CSS would have shown
+  // something. Each rule is tried with the hovered elements written in place of ":hover".
+  function hoverNote(target) {
+    const over = __claudeChain(target);
+    const path = (el) => {
+      const up = el.parentElement;
+      return up ? path(up) + " > :nth-child(" + (Array.prototype.indexOf.call(up.children, el) + 1) + ")"
+        : el === document.documentElement ? ":root" : ":nth-child(" + (Array.prototype.indexOf.call(el.parentNode.children, el) + 1) + ")";
+    };
+    for (const root of new Set(over.map((el) => el.getRootNode()))) {
+      const found = [];
+      let sheets = Array.from(root.styleSheets);
+      try { sheets = sheets.concat(Array.from(root.adoptedStyleSheets)); } catch (e) { /* not readable */ }
+      for (const sheet of sheets) {
+        try { if (!sheet.disabled) hoverRules(sheet.cssRules, [], found); } catch (e) { /* from another origin */ }
+      }
+      const here = ":is(" + over.filter((el) => el.getRootNode() === root).map(path).join(", ") + ")";
+      for (const selector of found) {
+        const pseudo = (selector.match(/::?(before|after)$/) || [])[0];
+        const wanted = (pseudo ? selector.slice(0, -pseudo.length) || "*" : selector).replaceAll(":hover", here);
+        let shown;
+        try { shown = Array.from(root.querySelectorAll(wanted)).find((el) => hidden(el, pseudo)); } catch (e) { continue; }
+        if (shown) {
+          return "The page shows " + __claudeDescribe(shown) + " on hover with CSS only (:hover), which synthetic events can't trigger. "
+            + "Click the hidden item directly by selector, or use trusted input or firefox_real_hover if enabled.";
+        }
+      }
+    }
+    return undefined;
   }
 
   // Our pointer's own id, so capture calls for the user's real mouse are left alone.
   const POINTER = 7331;
+
+  // For where the page needs time, not just a turn. Background tabs make this about a second,
+  // so only a few per call.
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   // A macrotask that background tabs don't slow down the way they do timers.
   const nextTask = () => new Promise((resolve) => {
@@ -81,17 +157,6 @@
     return el;
   }
 
-  // el and everything around it, out through shadow roots.
-  function chain(el) {
-    const out = [];
-    for (let n = el; n;) {
-      out.push(n);
-      const root = n.getRootNode();
-      n = n.parentElement || (root.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? root.host : null);
-    }
-    return out;
-  }
-
   const eventAt = (p, last, more) => Object.assign({
     clientX: p.x, clientY: p.y, screenX: p.x + window.mozInnerScreenX, screenY: p.y + window.mozInnerScreenY,
     movementX: p.x - last.x, movementY: p.y - last.y, button: 0, buttons: 1,
@@ -99,22 +164,6 @@
 
   const pointer = (el, type, init) => fire(el, type,
     Object.assign({ pointerId: POINTER, pointerType: "mouse", isPrimary: true, pressure: init.buttons ? 0.5 : 0 }, init), PointerEvent);
-
-  // The over/out and enter/leave events of moving from one element to another.
-  function cross(prev, next, init, mouse) {
-    if (prev === next) return;
-    const was = chain(prev), now = chain(next);
-    const kinds = [["pointer", (el, type, more) => pointer(el, type, Object.assign({}, init, more, { button: -1 }))]];
-    if (mouse) kinds.push(["mouse", (el, type, more) => fire(el, type, Object.assign({}, init, more))]);
-    for (const [kind, send] of kinds) {
-      if (prev) {
-        send(prev, kind + "out", { relatedTarget: next });
-        for (const el of was) if (!now.includes(el)) send(el, kind + "leave", { relatedTarget: next });
-      }
-      send(next, kind + "over", { relatedTarget: prev });
-      for (const el of [...now].reverse()) if (!was.includes(el)) send(el, kind + "enter", { relatedTarget: prev });
-    }
-  }
 
   // Like a hand: a few pixels first (libraries start a drag only after some distance),
   // then eight steps along the line.
@@ -128,7 +177,7 @@
 
   // The element a real press there would start a native drag of, if any.
   function dragSource(el) {
-    const source = chain(el).find((n) => n.matches("[draggable=true], a[href], img"));
+    const source = __claudeChain(el).find((n) => n.matches("[draggable=true], a[href], img"));
     return source && source.getAttribute("draggable") !== "false" ? source : null;
   }
 
@@ -144,7 +193,7 @@
   // The rest of an HTML5 drag, once dragstart went through.
   async function nativeDrag(source, dataTransfer, points) {
     const end = points[points.length - 1];
-    let target = null, accepted = false, overs = 0, last = points[0];
+    let target = null, accepted = false, last = points[0];
     const send = (el, type, p, more) => fire(el, type, eventAt(p, last, Object.assign({ dataTransfer }, more)), DragEvent);
     async function over(p) {
       await nextTask();
@@ -154,17 +203,20 @@
         send(next, "dragenter", p, { relatedTarget: target });
         if (target) send(target, "dragleave", p, { relatedTarget: next });
         target = next;
-        overs = 0;
       }
       dataTransfer.dropEffect = defaultEffect(dataTransfer.effectAllowed, source);
       // A target accepts the drop by cancelling dragover.
       accepted = !send(next, "dragover", p);
-      overs++;
       last = p;
     }
+    // Libraries finish setting up the drag in a timer.
+    await wait(20);
     for (const p of points) await over(p);
-    // A hand rests on the target before letting go, and libraries count on a second dragover.
-    for (let i = 0; i < 3 && overs < 2; i++) await over(end);
+    // A hand rests on the target before letting go, while the mouse keeps sending dragover.
+    // Sortable lists ignore those while their items are still moving.
+    await wait(200);
+    await over(end);
+    await over(end);
     await nextTask();
     const effect = accepted && allows(dataTransfer.effectAllowed, dataTransfer.dropEffect) ? dataTransfer.dropEffect : "none";
     if (effect !== "none") send(target, "drop", end, { buttons: 0 });
@@ -189,10 +241,12 @@
       return { el, x: Math.round(r.left + dx), y: Math.round(r.top + dy) };
     });
     const hit = deepFromPoint(from.x, from.y);
-    const start = hit && chain(hit).includes(from.el) ? hit : from.el;
+    const start = hit && __claudeChain(hit).includes(from.el) ? hit : from.el;
+    const slider = start.matches("input[type=range]") ? start : null;
+    const value = slider && slider.value;
     const capture = __claudeCapture(POINTER);
     try {
-      let over = start, captured = null, last = from;
+      let captured = null, last = from;
       // Tell a new capturing element, then pick who gets the pointer's next event.
       const receiver = (point, init) => {
         if (capture.el && !capture.el.isConnected) capture.el = null;
@@ -205,9 +259,7 @@
       };
 
       const rest = eventAt(from, from, { buttons: 0 });
-      cross(null, start, rest, true);
-      pointer(start, "pointermove", Object.assign({}, rest, { button: -1 }));
-      fire(start, "mousemove", rest);
+      __claudePointer(start, rest, POINTER);
       // A cancelled pointerdown silences the mouse events for as long as the button is down.
       const mouse = pointer(start, "pointerdown", eventAt(from, from));
       let source = !mouse || fire(start, "mousedown", eventAt(from, from)) ? dragSource(start) : null;
@@ -217,10 +269,7 @@
         await nextTask();
         const init = eventAt(points[i], last);
         const target = receiver(points[i], init);
-        cross(over, target, init, mouse);
-        over = target;
-        pointer(target, "pointermove", Object.assign({}, init, { button: -1 }));
-        if (mouse) fire(target, "mousemove", init);
+        __claudePointer(target, init, POINTER, mouse);
         last = points[i];
         if (i === 0 && source) {
           const dataTransfer = new DataTransfer();
@@ -232,16 +281,20 @@
           pointer(target, "pointercancel", eventAt(points[i], points[i], { button: -1, buttons: 0 }));
           return await nativeDrag(source, dataTransfer, points);
         }
+        // Libraries start a drag in a timer.
+        if (i === 0) await wait(20);
       }
 
-      await nextTask();
+      // A hand rests before letting go. Without this a map takes the drag for a fling.
+      await wait(100);
       const end = points[points.length - 1];
       const up = eventAt(end, last, { buttons: 0 });
       const target = receiver(end, up);
-      cross(over, target, up, mouse);
+      __claudePointer(target, up, POINTER, mouse, false);
       pointer(target, "pointerup", up);
       if (mouse) fire(target, "mouseup", up);
       if (captured) pointer(captured, "lostpointercapture", up);
+      if (slider && slider.value === value) return { note: "A synthetic drag does not move a slider; set it with firefox_form_input." };
       return {};
     } finally {
       capture.restore();

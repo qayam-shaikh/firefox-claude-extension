@@ -122,7 +122,8 @@ In a tab that isn't in front, or while another program is in use, Firefox moves 
 | `close_tab {tabId}` | `{}` | `close_tab needs a tabId.` |
 | `activate_tab {tabId}` | `{}`. Also focuses the window | `activate_tab needs a tabId.` |
 | `navigate {tabId?, url}` | `{url, title}` after load (waits up to 30 s) | `navigate needs a url.` |
-| `go_back {tabId?}`, `go_forward {tabId?}`, `reload {tabId?}` | `{url, title}` | |
+| `go_back {tabId?}`, `go_forward {tabId?}` | `{url, title, note?}`. `note` when the page did not change: `The page did not change: there is most likely nothing to go back (or forward) to in this tab's history.` | |
+| `reload {tabId?}` | `{url, title}` | |
 | `group_tabs {tabIds?, action: "add"\|"remove"}` | `{changed: [tabId], skipped: [{tabId, reason}]}`. Default tabs: all opened by `new_tab` since the extension started | `group_tabs needs action "add" or "remove".`, `Tab <n> can't be changed: only tabs you opened ...`, `The Claude tab group is turned off. ...`, `This Firefox has no tab group support, ...` |
 
 ## Methods: reading and page actions
@@ -133,13 +134,17 @@ In a tab that isn't in front, or while another program is in use, Firefox moves 
 | `snapshot {tabId?, maxItems?=300}` | `{url, title, elements: [{ref, role, tag, name, value?, href?}]}`. Visible interactive elements. Password values are left out | |
 | `eval_js {tabId?, code}` | `{result}` (page context, JSON; promises awaited) | `eval_js needs a code string.`, `This site's Content Security Policy doesn't allow ...`, `Page code failed: ...` |
 | `wait_for {tabId?, selector? \| text?, timeoutMs?=10000}` | `{found}`. A wait near or over 30 s hits the call timeout | `wait_for needs a selector or text.` |
-| `click {tabId?, ref? \| selector? \| x, y, button?="left"\|"right"\|"middle", count?=1 (1 to 3), modifiers?=[] (ctrl, shift, alt, meta)}` | `{note?}`. Synthetic pointer and mouse events in Firefox's order, plus focus, caret and word (2) or paragraph (3) selection. Right sends `contextmenu`; right and middle send `auxclick`. A left click with ctrl, meta or shift on a link does not follow it. See "Notes without trusted input" | `click needs a ref, selector, or x and y.`, `No element at coordinates x,y`, `button must be left, right or middle.`, `count must be 1, 2 or 3.`, `modifiers may only contain ctrl, shift, alt and meta.` |
+| `click {tabId?, ref? \| selector? \| x, y, button?="left"\|"right"\|"middle", count?=1 (1 to 3), modifiers?=[] (ctrl, shift, alt, meta)}` | `{note?}`. Synthetic pointer and mouse events in Firefox's order, plus focus, caret and word (2) or paragraph (3) selection. The pointer comes from where it last was (see "The pointer without trusted input"). Right sends `contextmenu`; right and middle send `auxclick`. If something else covers the element named by `ref`/`selector`, the click still goes to the element and `note` names what covers it (not for parts of the element or of its label). A left click with ctrl, meta or shift on a link does not follow it. See "Notes without trusted input" | `click needs a ref, selector, or x and y.`, `No element at coordinates x,y`, `button must be left, right or middle.`, `count must be 1, 2 or 3.`, `modifiers may only contain ctrl, shift, alt and meta.` |
 | `type {tabId?, ref? \| selector?, text, clear?=false, submit?=false}` | `{note?}`. Sets the value of an input or textarea and fires `input`/`change`; in an editable area inserts the text. With `ref`/`selector` it goes at the end, without at the caret, replacing what is selected; `clear` replaces everything. `submit` presses Enter: in a one-line field as `press_key` does; in a textarea or editable area it sends the Enter key events and, unless the page cancels them or has already submitted, calls `form.requestSubmit()` once. No line break is added. `note`: `The element could not take the focus, so Enter was not pressed.`, `Enter was sent, but there is no form to send. If the page did not react, click its send button.` or `Enter was sent, but the form was not sent. If the page did not react, look for an empty required field or click its send button.` | `type needs a text string.`, `No element to type into. ...`, `That element is not a text field.` |
 | `press_key {tabId?, key, repeat?=1 (1 to 100)}` | `{note?}`. `key` is one character or a key name, with optional `ctrl+`, `shift+`, `alt+`, `meta+`. Sends key events to the focused element and, unless the page cancels them, does the key's usual job (see "Keys without trusted input") | `press_key needs a key.`, `repeat must be a whole number from 1 to 100.`, `Unknown modifier "<x>". Use ctrl, shift, alt or meta.`, `Unknown key "<x>". Use a single character or a name like Enter, Escape, Tab, ArrowDown, F5.` |
 | `scroll {tabId?, ref? \| selector?, dy?=600, dx?=0}` (CSS px; positive is down and right; `dy` is 0 if only `dx` is given) | With `ref`/`selector` and no `dy`/`dx`: scrolls the element into view, `{}`. Else sends a `wheel` event and, unless the page cancels it, scrolls: with `ref`/`selector` that element or the nearest ancestor that can move that way, else the page; without, the page, or if it can't move, the scrollable area in the middle of the screen. `{scrolled: {x, y}, note?}` is the distance really moved. `note`: `Nothing moved: there is nothing to scroll further in that direction here.` or `Nothing moved: the page handled the wheel event itself and cancelled scrolling.` | |
 | `select_option {tabId?, ref? \| selector?, value}` | `{}`. `value` matches option value or text | `select_option needs a ref or selector pointing at a <select>.`, `No option with value or label '...'` |
-| `hover {tabId?, ref? \| selector? \| x, y}` | `{}`. Synthetic events | `hover needs a ref, selector, or x and y.` |
-| `drag {tabId?, from: {ref?\|selector?\|x,y}, to: {...}}` | `{note?}`. Synthetic pointer and mouse events: about 6 px, then 8 steps, each to the element under that point, or to the one that captured the pointer. For draggable sources, HTML5 drag events, unless the page cancels `dragstart`. Does not select text. `note`: `The page didn't accept the drop under the end point, so nothing was dropped.` | `drag needs both from and to.` |
+| `hover {tabId?, ref? \| selector? \| x, y}` | `{note?}`. Synthetic events; the pointer comes from where it last was. `note`, when a style rule would show something on `:hover` that is still hidden: `The page shows <element> on hover with CSS only (:hover), which synthetic events can't trigger. ...` (style sheets the page takes from another origin may not be readable) | `hover needs a ref, selector, or x and y.` |
+| `drag {tabId?, from: {ref?\|selector?\|x,y}, to: {...}}` | `{note?}`. Synthetic pointer and mouse events: about 6 px, then 8 steps, each to the element under that point, or to the one that captured the pointer. For draggable sources, HTML5 drag events, unless the page cancels `dragstart`. Does not select text. The pointer rests before letting go: timers of about 20 and 100 ms (HTML5 drag: 20 ms after `dragstart`, 200 ms at the end point, then two more `dragover`s), about a second each in a background tab. `note`: `The page didn't accept the drop under the end point, so nothing was dropped.` or `A synthetic drag does not move a slider; set it with firefox_form_input.` | `drag needs both from and to.` |
+
+### The pointer without trusted input
+
+`click`, `hover` and `drag` share one pointer place per page. Moving it sends Firefox's events in Firefox's order: `pointerout`, `pointerleave`, `pointerover`, `pointerenter`, `pointermove`, then the same for the mouse; `enter` and `leave` go to every element entered or left, parents included. If the element under the pointer has left the page, the move starts from the nearest of its parents that is still there.
 
 ### Keys without trusted input
 
@@ -167,7 +172,7 @@ In a tab that isn't in front, or while another program is in use, Firefox moves 
 - `The click landed on a frame; this mode can't reach the elements inside it.`
 - `A synthetic click can't open the dropdown; use firefox_select_option.`
 - `A synthetic click can't open the native picker.`
-- `A synthetic click does not move a slider; use firefox_press_key with the arrow keys.`
+- `A synthetic click does not move a slider; set it with firefox_form_input.`
 
 `press_key`:
 
@@ -248,6 +253,7 @@ Right and middle clicks are never trusted: `auto` uses `dom`, and if connected s
 - A failure after input started is reported and never repeated.
 - Fallbacks in `auto`: right and middle clicks, shift+click on a link, covered or off-screen target, native pickers, non-text fields, newlines for a single-line field, hidden tab scrolling, HTML5 drag, copy, cut and paste shortcuts, unknown key or modifier names, control characters.
 - Newlines are typed as Shift+Enter. `submit` presses Enter.
+- A trusted drag takes time: 8 moves of 30 ms each, then 100 ms at rest before the release, so that a map does not take it for a fling.
 
 ---
 
