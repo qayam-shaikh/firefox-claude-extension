@@ -19,7 +19,7 @@ async function load({ storage = {}, tabs = [], config = {}, earlierHooks = [] } 
   const tabMap = new Map(tabs.map((t) => [t.id, { status: 'complete', ...t }]));
   const windows = [];
   const onUpdated = event(); const onRemoved = event(); const onWindowRemoved = event(); const onMessage = event();
-  const env = { active: tabs[0]?.id, connects: 0, reconnects: 0, loadedEvent: null };
+  const env = { active: tabs[0]?.id, connects: 0, reconnects: 0, loadedEvent: null, nextTab: 50 };
   let nextWindow = 100;
   const browser = {
     storage: { local: {
@@ -41,7 +41,12 @@ async function load({ storage = {}, tabs = [], config = {}, earlierHooks = [] } 
   const methods = {
     list_tabs: async () => [], get_text: async (p) => ({ text: 'secret of tab ' + p.tabId }),
     navigate: async (p) => { if (env.slow) return env.slow(p); env.setUrl(p.tabId, env.redirect || p.url); return { url: env.redirect || p.url, title: 'T' }; },
-    new_tab: async (p) => { tabMap.set(50, { id: 50, url: p.url, status: 'complete', ...env.opening }); return { tabId: 50 }; },
+    new_tab: async (p) => {
+      if (env.noNewTabs) throw new Error('no window');
+      const id = env.nextTab++;
+      tabMap.set(id, { id, url: p.url, status: 'complete', ...env.opening });
+      return { tabId: id };
+    },
   };
   const context = {
     browser, URL, crypto, console, methods, CONFIG: { askBeforeNewSites: true, claudeTabGroup: true, onlyClaudeGroup: false, ...config },
@@ -218,6 +223,26 @@ test('new_tab allow once binds to the tab it creates, also on a retry', async ()
   await env.run('get_text', { tabId: 50 });
   env.addTab(tab(2, site));
   assert.equal(await asksFor(env, 'get_text', { tabId: 2 }), 'example.com');
+});
+
+test('two new tabs at once: allow once is for one of them, the other asks before it loads', async () => {
+  const env = await load({ tabs: [tab(1, 'about:blank')] });
+  const calls = [env.run('new_tab', { url: site }), env.run('new_tab', { url: site })];
+  const ended = Promise.allSettled(calls);
+  await env.answer('once');
+  await env.answer('deny');
+  assert.deepEqual((await ended).map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(env.nextTab, 51);
+  assert.equal(env.windows.length, 2);
+  assert.deepEqual(await env.run('get_text', { tabId: 50 }), { text: 'secret of tab 50' });
+});
+
+test('a new tab that fails does not leave its allow once behind', async () => {
+  const env = await load({ tabs: [tab(1, 'about:blank')] });
+  env.noNewTabs = true;
+  await assert.rejects(decided(env, 'once', 'new_tab', { url: site }), /no window/);
+  env.noNewTabs = false;
+  assert.equal(await asksFor(env, 'new_tab', { url: site }), 'example.com');
 });
 
 test('allow once ends on leaving the site, after an hour, and with the tab', async (t) => {

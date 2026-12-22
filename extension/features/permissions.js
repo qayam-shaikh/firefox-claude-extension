@@ -54,8 +54,9 @@
   const deniedText = (host) => "The user didn't allow " + host + ". Don't retry for 10 minutes; do something else, or ask them.";
 
   // ---- state ----
-  // Allow once: { tabId (null = the next new tab), host, until, arrived, from (the address the
-  // tab showed when the user answered, if Claude is about to take it elsewhere) }
+  // Allow once: { tabId (null = the next new tab; the params of a new_tab call = the tab that
+  // call is opening), host, until, arrived, from (the address the tab showed when the user
+  // answered, if Claude is about to take it elsewhere) }
   const grants = [];
   const denied = new Map(); // host -> until
   let pending = null; // the one open question
@@ -217,6 +218,11 @@
       params.url = dest.href; // Firefox must load exactly what was checked
       if (dest.kind === "blank") return clear();
       const question = need(dest.host, method === "navigate" ? params.tabId : null);
+      if (!question && method === "new_tab") {
+        // One answer, one tab: taken before another call can count on it too.
+        const grant = grants.find((g) => g.tabId === null && g.host === dest.host);
+        if (grant) grant.tabId = params;
+      }
       return question && { ...question, leaving: method === "navigate" };
     }
 
@@ -303,8 +309,7 @@
 
   async function afterwards(method, params, data) {
     if (method === "new_tab") {
-      const host = params.url && classify(params.url).host;
-      const grant = grants.find((g) => g.tabId === null && g.host === host);
+      const grant = grants.find((g) => g.tabId === params);
       if (grant && data) {
         grant.tabId = data.tabId;
         // The page may have committed, even moved on, before the grant knew its tab.
@@ -341,7 +346,13 @@
   window.addEventListener("DOMContentLoaded", () => {
     for (const name of Object.keys(methods)) {
       const fn = methods[name];
-      methods[name] = async (params) => afterwards(name, params, await fn(params));
+      methods[name] = async (params) => {
+        try {
+          return await afterwards(name, params, await fn(params));
+        } finally {
+          dropGrants((g) => g.tabId === params); // a new tab that never came
+        }
+      };
     }
     // background.js refuses every call before this. The hook is missing if this script
     // failed half-way.
