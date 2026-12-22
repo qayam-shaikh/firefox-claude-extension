@@ -234,6 +234,8 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 - Drop-down lists and date, file or colour pickers don't open, and clicking a slider doesn't move it. Claude sets them another way.
 - Ctrl+click and middle-click don't open a new tab. Claude opens the link in a new tab itself.
 - Dragging doesn't select text.
+- Some menus open only under a real mouse. Claude is told, and clicks the hidden item directly.
+- A click also reaches things behind a banner. Claude is told when something is in the way.
 - Claude can't click or type inside a frame.
 
 **Trusted input**
