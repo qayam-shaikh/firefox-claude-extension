@@ -182,6 +182,25 @@ async function page(params, cmd, extraFiles = []) {
   return res.data;
 }
 
+// Firefox reports nothing when there is no page to go to, so watch for any sign of a move.
+async function travel(params, go, direction) {
+  const tabId = await resolveTabId(params);
+  const before = (await getTab(tabId)).url;
+  let moved = false;
+  const seen = (id, info) => { if (id === tabId && (info.status === "loading" || info.url)) moved = true; };
+  browser.tabs.onUpdated.addListener(seen);
+  try {
+    const loaded = waitComplete(tabId);
+    await browser.tabs[go](tabId);
+    await loaded;
+  } finally {
+    browser.tabs.onUpdated.removeListener(seen);
+  }
+  const data = await urlTitle(tabId);
+  if (moved || data.url !== before) return data;
+  return { ...data, note: "The page did not change: there is most likely nothing to go " + direction + " to in this tab's history." };
+}
+
 const methods = {
   async list_tabs() {
     const tabs = await browser.tabs.query({});
@@ -213,20 +232,8 @@ const methods = {
     await loaded;
     return urlTitle(tabId);
   },
-  async go_back(params) {
-    const tabId = await resolveTabId(params);
-    const loaded = waitComplete(tabId);
-    await browser.tabs.goBack(tabId);
-    await loaded;
-    return urlTitle(tabId);
-  },
-  async go_forward(params) {
-    const tabId = await resolveTabId(params);
-    const loaded = waitComplete(tabId);
-    await browser.tabs.goForward(tabId);
-    await loaded;
-    return urlTitle(tabId);
-  },
+  go_back: (p) => travel(p, "goBack", "back"),
+  go_forward: (p) => travel(p, "goForward", "forward"),
   async reload(params) {
     const tabId = await resolveTabId(params);
     const loaded = waitComplete(tabId);
