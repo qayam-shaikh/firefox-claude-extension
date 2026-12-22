@@ -53,7 +53,7 @@ All names start with `firefox_`.
 
 ## Setup
 
-You need Node 24 or newer.
+You need Firefox 142 or newer and Node 24 or newer.
 
 1. Install the server parts:
    ```
@@ -76,7 +76,7 @@ You need Node 24 or newer.
    2. Run:
       ```
       export AMO_JWT_ISSUER=your-key AMO_JWT_SECRET=your-secret
-      scripts/sign.sh
+      ~/Projects/firefox-claude/scripts/sign.sh
       ```
    3. Type `about:addons` in the address bar.
    4. Click the gear, then **Install Add-on From File**.
@@ -122,7 +122,7 @@ To share only some tabs:
 
 ### Pop-ups
 
-A page can show a pop-up with "OK" or "Cancel". If it happens while Claude is clicking, typing or moving around in that tab, it is answered for you. Messages are closed. Questions get **Cancel**. Claude is told right away what it said and what was answered.
+A page can show a pop-up with "OK" or "Cancel". If it happens while Claude is clicking, typing or moving around in that tab, it is answered for you. Messages are closed. Questions get **Cancel**, unless Claude first chose **OK** for the next one. Claude is told right away what it said and what was answered.
 
 Reading a page or taking a picture does not change how pop-ups behave.
 
@@ -190,19 +190,19 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 
 **Turn on:**
 
-1. Run `scripts/enable-trusted-input.sh`
+1. Run `~/Projects/firefox-claude/scripts/enable-trusted-input.sh`
 2. Quit Firefox completely.
 3. Start it from the app menu or dock. Starting it from a terminal does not turn it on.
 4. Type `about:config` and check that `remote.prefs.recommended` is `false`. If it is not, turn trusted input off.
 
 **Turn off:**
 
-1. Run `scripts/disable-trusted-input.sh`
+1. Run `~/Projects/firefox-claude/scripts/disable-trusted-input.sh`
 2. Quit Firefox completely and start it again.
 
 **If port 47829 is taken,** pick another number, for example 47830:
 
-1. Run `scripts/enable-trusted-input.sh 47830`
+1. Run `~/Projects/firefox-claude/scripts/enable-trusted-input.sh 47830`
 2. Tell the server the same number:
    ```
    claude mcp remove --scope user firefox
@@ -280,19 +280,19 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 |---|---|
 | Icon says **Disconnected** | 1. Open Claude Code. 2. Run `claude mcp list` and check `firefox` is there. 3. Check the port is the same (47823). |
 | Icon says **Stopped** | Click **Let Claude connect again**. |
-| "Firefox extension not connected" | Open Firefox. Load the extension again. |
+| "Firefox extension not connected" | Open Firefox. Click the extension's icon. If it says **Stopped**, click **Let Claude connect again**. If not, load the extension again. |
 | "In use by another Claude session" | Close the other Claude Code session. This one takes over within 5 seconds. |
 | "Waiting for the user to allow" | Answer the "Allow Claude?" window. Ask Claude to try again. |
 | "The user didn't allow" this site | Wait 10 minutes, or restart Firefox. |
 | "This tab isn't shared with Claude" | Drag the tab into the Claude group, or turn off the "Only" switch. |
-| "Cannot control this page" | Go to a normal web page. |
+| "Claude can't use this page", "This is a blank page" or "Cannot control this page" | Go to a normal web page. |
 | "Permission check isn't loaded" | Reload the extension. Restart Claude Code. |
 | Claude cannot find an item | Ask it to take a new snapshot. |
 | A click, key or typing does nothing | Ask Claude why, and to check for pop-ups. Or use an extra. |
 | "Firefox isn't visible under the cursor" | Bring the Firefox window to the front. |
 | "No access to /dev/uinput" | Do the turn-on steps for Extra 1. |
 | "Trusted input is taken" | Close the other program or session, or restart Firefox. |
-| Firefox does not start | Run `scripts/disable-trusted-input.sh`. |
+| Firefox does not start | Run `~/Projects/firefox-claude/scripts/disable-trusted-input.sh`. |
 
 ## For developers
 
