@@ -8,8 +8,10 @@ const CONTEXT_TIMEOUT_MS = 3000;
 const SEGMENTS = new Intl.Segmenter();
 
 const KEYS = {
-  enter: '\uE007', escape: '\uE00C', esc: '\uE00C', tab: '\uE004', backspace: '\uE003', delete: '\uE017', space: ' ',
+  // \uE006 is Return (code "Enter"); \uE007 would be the numeric keypad's Enter.
+  enter: '\uE006', return: '\uE006', escape: '\uE00C', esc: '\uE00C', tab: '\uE004', backspace: '\uE003', delete: '\uE017', del: '\uE017', space: ' ',
   arrowleft: '\uE012', arrowup: '\uE013', arrowright: '\uE014', arrowdown: '\uE015',
+  left: '\uE012', up: '\uE013', right: '\uE014', down: '\uE015',
   pageup: '\uE00E', pagedown: '\uE00F', end: '\uE010', home: '\uE011', insert: '\uE016',
   ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i + 1}`, String.fromCharCode(0xE031 + i)])),
 };
@@ -18,23 +20,25 @@ const MODIFIERS = { ctrl: '\uE009', control: '\uE009', shift: '\uE008', alt: '\u
 // Nothing has been sent yet and the synthetic path can still do the job.
 class NotTrustable extends Error {}
 
+const own = (table, name) => (Object.hasOwn(table, name) ? table[name] : undefined);
 const tap = (value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }];
-const withKeys = (mods, value) => [
+const withKeys = (mods, value, repeat = 1) => [
   ...mods.map((m) => ({ type: 'keyDown', value: m })),
-  ...tap(value),
+  ...Array.from({ length: repeat }, () => tap(value)).flat(),
   ...[...mods].reverse().map((m) => ({ type: 'keyUp', value: m })),
 ];
 
-// "ctrl+a" -> key actions.
-export function keyActions(combo) {
+// "ctrl+a" -> key actions; the key is tapped `repeat` times while the modifiers stay down.
+// extension/features/keys.content.js parses the same way: keep the two in step.
+export function keyActions(combo, repeat = 1) {
   const parts = combo === '+' ? ['+'] : combo.endsWith('++') ? [...combo.slice(0, -2).split('+'), '+'] : combo.split('+');
   const name = parts.pop();
   const mods = parts.map((p) => {
-    const m = MODIFIERS[p.toLowerCase()];
+    const m = own(MODIFIERS, p.toLowerCase());
     if (!m) throw new NotTrustable(`Unknown modifier "${p}". Use ctrl, shift, alt or meta.`);
     return m;
   });
-  let value = KEYS[name.toLowerCase()] ?? MODIFIERS[name.toLowerCase()];
+  let value = own(KEYS, name.toLowerCase()) ?? own(MODIFIERS, name.toLowerCase());
   if (value === undefined) {
     if ([...SEGMENTS.segment(name)].length !== 1) throw new NotTrustable(`Unknown key "${name}". Use a single character or a name like Enter, Escape, Tab, ArrowDown, F5.`);
     value = mods.includes(MODIFIERS.shift) && name.length === 1 ? name.toUpperCase() : name;
@@ -43,7 +47,7 @@ export function keyActions(combo) {
     || (value === KEYS.insert && mods.includes(MODIFIERS.shift));
   // A real paste would put whatever the user last copied into the page.
   if (paste) throw new NotTrustable("Pasting is blocked because it would hand the user's clipboard to the page. Use firefox_type instead.");
-  return withKeys(mods, value);
+  return withKeys(mods, value, repeat);
 }
 
 // One entry (keyDown + keyUp, or shift+Enter) per character, grouped in batches.
@@ -64,7 +68,23 @@ export function typingBatches(text, size = BATCH) {
 const move = (p) => ({ type: 'pointerMove', x: p.x, y: p.y, duration: 0, origin: 'viewport' });
 const mouse = (actions) => [{ type: 'pointer', id: 'firefox-claude-mouse', parameters: { pointerType: 'mouse' }, actions }];
 const keyboard = (actions) => [{ type: 'key', id: 'firefox-claude-keys', actions }];
-const clickAt = (p) => mouse([move(p), { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }]);
+const clickAt = (p, count = 1) => mouse([move(p), ...Array.from({ length: count }, () => [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }]).flat()]);
+
+// A click with the modifier keys held: two input sources, one action per tick.
+export function clickActions(point, count = 1, modifiers = []) {
+  const [pointer] = clickAt(point, count);
+  if (!modifiers.length) return [pointer];
+  const keys = modifiers.map((m) => MODIFIERS[m]);
+  const idle = (n) => Array.from({ length: n }, () => ({ type: 'pause' }));
+  return [
+    ...keyboard([
+      ...keys.map((value) => ({ type: 'keyDown', value })),
+      ...idle(pointer.actions.length),
+      ...[...keys].reverse().map((value) => ({ type: 'keyUp', value })),
+    ]),
+    { ...pointer, actions: [...idle(keys.length), ...pointer.actions] },
+  ];
+}
 
 function usable(point, what) {
   if (!point) throw new Error(`${what} needs a ref, selector, or x and y.`);
@@ -120,7 +140,11 @@ export default function register({ tool, call, log, z, bidi = sharedBidi({ log }
   };
 
   async function withMode({ mode = 'auto', ...args }, method, trusted) {
-    const dom = async (note) => ({ ...(await call(method, args)), mode: 'dom', ...(note && { note }) });
+    const dom = async (why) => {
+      const data = await call(method, args);
+      const note = [why, data.note].filter(Boolean).join(' ');
+      return { ...data, mode: 'dom', ...(note && { note }) };
+    };
     if (mode === 'dom') return dom();
     try {
       await bidi.connect();
@@ -174,38 +198,46 @@ export default function register({ tool, call, log, z, bidi = sharedBidi({ log }
   const endpoint = z.object({ ref, selector, x, y });
 
   tool('click', 'Click an element by ref (from firefox_snapshot), CSS selector, or x/y coordinates.' + SNAP,
-    { tabId, ref, selector, x, y, mode },
-    (a) => withMode(a, 'click', async (args) => {
+    {
+      tabId, ref, selector, x, y,
+      button: z.enum(['left', 'right', 'middle']).optional().describe('Default left. right opens the page context menu handler.'),
+      count: z.number().int().min(1).max(3).optional().describe('2 double-clicks, 3 triple-clicks.'),
+      modifiers: z.array(z.enum(['ctrl', 'shift', 'alt', 'meta'])).optional().describe('Keys held during the click.'),
+      mode,
+    },
+    (a) => withMode(a, 'click', async ({ button = 'left', count = 1, modifiers = [], ...args }) => {
+      // Never through BiDi: these act on the user's screen and selection, not just the page.
+      if (button !== 'left') throw new NotTrustable(`A trusted ${button} click would ${button === 'right' ? "open Firefox's own menu on screen" : "paste the user's selected text into the page"}.`);
       const info = await mark('click', args);
       const point = usable(info.point, 'click');
       if (point.picker) throw new NotTrustable('A real click here would open a native picker on screen (use firefox_select_option for a <select>).');
-      await perform(await findContext(info.marker), clickAt(point));
+      await perform(await findContext(info.marker), clickActions(point, count, modifiers));
     }));
 
   tool('type', 'Type text into an input/textarea/contenteditable by ref or selector.' + SNAP,
     { tabId, ref, selector, text: z.string(), clear: z.boolean().optional().describe('Clear existing value first.'), submit: z.boolean().optional().describe('Press Enter / submit the form afterwards.'), mode },
     (a) => withMode(a, 'type', typeTrusted));
 
-  tool('press_key', 'Press a key on the focused element, e.g. "Enter", "Escape", "Tab", "ArrowDown", "ctrl+a".',
-    { tabId, key: z.string(), mode },
-    (a) => withMode(a, 'press_key', async ({ tabId: id, key }) => {
+  tool('press_key', 'Press a key or combo on the focused element, e.g. "Enter", "Escape", "Tab", "ArrowDown", "ctrl+a". Does what the key normally does (type, submit, move focus, scroll).',
+    { tabId, key: z.string(), repeat: z.number().int().min(1).max(100).optional().describe('Press it this many times. Default 1.'), mode },
+    (a) => withMode(a, 'press_key', async ({ tabId: id, key, repeat = 1 }) => {
       if (!key) throw new Error('press_key needs a key.');
-      const actions = keyActions(key);
+      const actions = keyActions(key, repeat);
       const info = await mark('press_key', { tabId: id });
       await perform(await findContext(info.marker), keyboard(actions));
     }));
 
-  tool('scroll', 'Scroll an element into view (ref/selector) or scroll the page by dy pixels (default 600). With dy and a ref, the wheel turns over that element.',
-    { tabId, ref, selector, dy: z.number().optional(), mode },
+  tool('scroll', 'Scroll an element into view (ref/selector only), or scroll by dy/dx pixels: that element or its scrollable parent, else the page or its main scrollable area. Default dy 600.',
+    { tabId, ref, selector, dy: z.number().optional(), dx: z.number().optional().describe('Horizontal pixels, positive is right.'), mode },
     async (a) => {
       // Scrolling something into view is not an input event.
-      if ((a.ref || a.selector) && a.dy === undefined) return withMode({ ...a, mode: 'dom' }, 'scroll');
-      return withMode(a, 'scroll', async ({ tabId: id, ref: r, selector: s, dy = 600 }) => {
+      if ((a.ref || a.selector) && a.dy === undefined && a.dx === undefined) return withMode({ ...a, mode: 'dom' }, 'scroll');
+      return withMode(a, 'scroll', async ({ tabId: id, ref: r, selector: s, dx, dy }) => {
         const info = await mark('scroll', { tabId: id, ref: r, selector: s });
         if (info.hidden) throw new NotTrustable("A wheel event doesn't scroll a tab that isn't visible.");
         const point = info.point ? usable(info.point, 'scroll') : { x: info.width / 2, y: info.height / 2 };
         await perform(await findContext(info.marker), [{ type: 'wheel', id: 'firefox-claude-wheel', actions: [
-          { type: 'scroll', x: Math.floor(point.x), y: Math.floor(point.y), deltaX: 0, deltaY: Math.round(dy), duration: 0, origin: 'viewport' },
+          { type: 'scroll', x: Math.floor(point.x), y: Math.floor(point.y), deltaX: Math.round(dx ?? 0), deltaY: Math.round(dy ?? (dx === undefined ? 600 : 0)), duration: 0, origin: 'viewport' },
         ] }]);
       });
     });

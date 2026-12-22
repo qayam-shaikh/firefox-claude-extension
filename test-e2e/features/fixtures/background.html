@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Background tab</title>
+<style>
+  body { height: 3000px; font: 16px monospace; }
+  #panel { width: 200px; height: 80px; overflow: auto; }
+  #panel div { width: 900px; height: 900px; }
+</style>
+<script>
+  const log = [];
+  const TYPES = ['click', 'dblclick', 'contextmenu', 'focus', 'focusin', 'blur', 'focusout', 'input', 'change', 'submit'];
+  for (const type of TYPES) {
+    addEventListener(type, (e) => {
+      if (e.target === window || e.target === document) return;
+      log.push(type + ' ' + e.target.id);
+      if (type === 'submit') e.preventDefault();
+    }, true);
+  }
+</script>
+<button id="btn">Press</button>
+<form id="form"><input id="one"> <input id="two"> <button id="send">Send</button></form>
+<textarea id="area"></textarea>
+<div id="rich" contenteditable>rich</div>
+<p id="words">alpha beta gamma</p>
+<label><input type="checkbox" id="box"> box</label>
+<a id="link" href="#there">link</a>
+<div id="panel"><div>tall and wide</div></div>

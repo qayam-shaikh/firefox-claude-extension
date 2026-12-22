@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>input app fixture</title>
+<!-- A web app: the page itself can't scroll, a pane in the middle does (mail, chat). -->
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  #side { position: absolute; left: 0; top: 0; width: 100px; height: 100%; overflow: auto; }
+  #main { position: absolute; left: 100px; top: 40px; right: 0; bottom: 0; overflow: auto; }
+  #main > div { width: 3000px; height: 4000px; }
+  #own { position: absolute; top: 0; right: 0; width: 100px; height: 40px; }
+  #blank { position: absolute; left: 120px; top: 0; }
+  iframe { position: absolute; left: 300px; top: 0; width: 100px; height: 38px; }
+</style>
+<div id="side" data-scroller><div style="height: 2000px"><button id="item">item</button></div></div>
+<div id="main" data-scroller><div><p id="row" style="margin: 200px 20px">row</p></div></div>
+<div id="own">own wheel</div>
+<a id="blank" href="input.html" target="_blank">new tab link</a>
+<iframe id="frame" srcdoc="<input autofocus>"></iframe>
+<script>
+  window.log = [];
+  window.wheels = 0;
+  addEventListener("wheel", () => wheels++, true);
+  document.getElementById("own").addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
+  window.state = () => ({
+    main: [document.getElementById("main").scrollLeft, document.getElementById("main").scrollTop],
+    side: document.getElementById("side").scrollTop,
+    page: [scrollX, scrollY],
+  });
+</script>

@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>input fixture</title>
+<style>
+  body { font: 16px/20px monospace; margin: 10px; }
+  input, textarea, select, button { font: inherit; }
+  #ta { width: 300px; height: 70px; }
+  #rich, #para { width: 400px; border: 1px solid #999; }
+  #canvas { display: block; background: #eee; }
+  #box { width: 200px; height: 100px; overflow: auto; border: 1px solid #000; }
+  #box > div { width: 800px; height: 900px; }
+  #hidden1 { display: none; }
+  #hidden2 { visibility: hidden; }
+</style>
+<form id="form" action="javascript:void 0">
+  <input id="a" type="text" name="a">
+  <input id="b" type="text" name="b">
+  <button id="go" name="go">Go</button>
+  <button id="other" name="other">Other</button>
+</form>
+<form id="single" action="javascript:void 0"><input id="only" type="text"></form>
+<form id="two" action="javascript:void 0"><input id="two1" type="text"><input id="two2" type="text"></form>
+<form id="dis" action="javascript:void 0"><input id="disin" type="text"><button id="disbtn" disabled>No</button></form>
+<form id="req" action="javascript:void 0"><input id="reqin" type="text"><input required></form>
+<textarea id="ta"></textarea>
+<div id="rich" contenteditable="true">hello brave world</div>
+<input id="num" type="number" min="0" max="10" step="2">
+<input id="range" type="range" min="0" max="100" step="5">
+<input id="mail" type="email">
+<input id="max" type="text" maxlength="3">
+<input id="ro" type="text" readonly value="fixed">
+<input id="search" type="search">
+<form id="boxes" action="javascript:void 0"><input id="fcheck" type="checkbox"><input id="ftext" type="text"><button id="fgo">go</button></form>
+<input id="pass" type="password">
+<div><label id="lab" for="check">label text</label> <input id="check" type="checkbox">
+  <input id="r1" type="radio" name="r" value="1"><input id="r2" type="radio" name="r" value="2"><input id="r3" type="radio" name="r" value="3">
+  <label id="wrap">wrapped <input id="wcheck" type="checkbox"></label></div>
+<select id="sel"><option value="x">x</option><option value="y" disabled>y</option><option value="z">z</option><option value="w">w</option></select>
+<a id="link" href="#linked"><span id="linktext">A link</span></a>
+<button id="btn"><span id="btntext">Press me</span></button>
+<button id="off" disabled>off</button>
+<details id="det"><summary id="sum">More</summary><input id="indet"></details>
+<div tabindex="0" id="ti0">ti0</div>
+<div tabindex="2" id="ti2">ti2</div>
+<div tabindex="1" id="ti1">ti1</div>
+<div tabindex="-1" id="tim">minus</div>
+<input id="hidden1"><input id="hidden2"><input id="disabled" disabled>
+<fieldset disabled><input id="infs"></fieldset>
+<div inert><button id="inert">inert</button></div>
+<div id="host"></div>
+<p id="para">The quick brown fox jumps over the lazy dog. <b id="word">Second</b> sentence here.</p>
+<canvas id="canvas" width="200" height="60"></canvas>
+<div id="box" data-scroller><div>scroll box</div></div>
+<dialog id="dlg"><p>dialog</p><input id="dlgin"><button id="dlgbtn">ok</button></dialog>
+<div id="pop" popover>popover</div>
+<div style="height: 3000px; width: 2500px">tall</div>
+<script>
+  window.log = [];
+  const host = document.getElementById("host");
+  host.attachShadow({ mode: "open" }).innerHTML = '<input id="shadow1"><button id="shadow2">s</button>';
+  const idOf = (e) => { const t = e.composedPath()[0]; return t.id || (t === document.body ? "body" : (t.nodeName || "window").toLowerCase()); };
+  const KEYS = ["key", "code", "keyCode", "which", "charCode", "location", "repeat"];
+  const MOUSE = ["detail", "button", "buttons", "clientX", "clientY"];
+  function note(e) {
+    const o = { type: e.type, id: idOf(e) };
+    if (e instanceof KeyboardEvent) for (const k of KEYS) o[k] = e[k];
+    if (e instanceof MouseEvent) for (const k of MOUSE) o[k] = e[k];
+    if (e instanceof KeyboardEvent || e instanceof MouseEvent) {
+      o.mods = ["ctrl", "shift", "alt", "meta"].filter((m) => e[m + "Key"]).join("+");
+      o.composed = e.composed;
+      o.kind = e.constructor.name;
+    }
+    if (e instanceof WheelEvent) for (const k of ["deltaX", "deltaY", "deltaMode"]) o[k] = e[k];
+    if (e instanceof InputEvent) { o.inputType = e.inputType; o.data = e.data; }
+    log.push(o);
+  }
+  for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input", "change", "pointerdown", "pointerup",
+    "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "cancel", "close", "toggle", "wheel"]) addEventListener(t, note, { capture: true, passive: true });
+  addEventListener("submit", (e) => log.push({ type: "submit", id: e.target.id, submitter: e.submitter && e.submitter.id }), true);
+  // shadow content: change/submit don't cross the boundary
+  host.shadowRoot.addEventListener("change", note, true);
+
+  window.deepActive = () => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement; return el; };
+  window.state = () => {
+    const el = deepActive();
+    const out = { focus: el ? el.id || el.nodeName.toLowerCase() : null, values: {}, checked: [] };
+    for (const f of document.querySelectorAll("input, textarea, select")) {
+      if (f.type === "checkbox" || f.type === "radio") { if (f.checked) out.checked.push(f.id); }
+      else if (f.value !== "" && !(f.type === "range" && f.value === "50")) out.values[f.id] = f.value;
+    }
+    out.rich = document.getElementById("rich").innerHTML;
+    if (el && typeof el.selectionStart === "number") out.caret = [el.selectionStart, el.selectionEnd];
+    const sel = getSelection();
+    if (el && el.isContentEditable && sel.rangeCount) {
+      // Offsets into the editable text, so that how the text is split into nodes doesn't matter.
+      const offset = (node, at) => { const r = document.createRange(); r.selectNodeContents(el); r.setEnd(node, at); return r.toString().length; };
+      out.richCaret = [offset(sel.anchorNode, sel.anchorOffset), offset(sel.focusNode, sel.focusOffset)];
+    }
+    // A text field's own selection: getSelection() only shows it once Firefox has drawn the field.
+    const s = el && typeof el.selectionStart === "number" ? el.value.slice(el.selectionStart, el.selectionEnd) : getSelection().toString();
+    if (s) out.selected = s;
+    out.scroll = [Math.round(scrollX), Math.round(scrollY)];
+    const box = document.getElementById("box");
+    out.box = [Math.round(box.scrollLeft), Math.round(box.scrollTop)];
+    out.open = { det: document.getElementById("det").open, dlg: document.getElementById("dlg").open, pop: document.getElementById("pop").matches(":popover-open") };
+    out.hash = location.hash;
+    return out;
+  };
+</script>

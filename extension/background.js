@@ -238,8 +238,13 @@ const methods = {
   snapshot: (p) => page(p, "snapshot"),
   click: (p) => page(p, "click"),
   type: (p) => page(p, "type"),
-  press_key: (p) => page(p, "press_key"),
-  scroll: (p) => page(p, "scroll"),
+  press_key: (p) => page(p, "press_key", ["features/keys.content.js"]),
+  async scroll(p) {
+    const tab = await getTab(await resolveTabId(p));
+    // Lets a tab that isn't in front draw at normal speed for a moment: see nextFrame() in content.js.
+    if (!tab.active) await browser.tabs.warmup(tab.id).catch(() => {});
+    return page({ ...p, tabId: tab.id }, "scroll");
+  },
   select_option: (p) => page(p, "select_option"),
   wait_for: (p) => page(p, "wait_for"),
   eval_js: (p) => page(p, "eval_js"),

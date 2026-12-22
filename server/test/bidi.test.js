@@ -174,7 +174,7 @@ test('type: click, then one mark per key batch', async (t) => {
   assert.equal(calls[1].params.caret, 'all');
   assert.ok(calls.slice(1).every((c) => c.params.tabId === 3), 'later marks stay on the first tab');
   assert.equal(performed[1].params.actions[0].actions[0].value, '\uE017');
-  assert.equal(performed.at(-1).params.actions[0].actions[0].value, '\uE007');
+  assert.equal(performed.at(-1).params.actions[0].actions[0].value, '\uE006');
   bidi.close();
 });
 
@@ -196,7 +196,7 @@ test('newlines in a single-line field are left to the dom path', async (t) => {
 
 test('typingBatches: one action per grapheme, shift+Enter for newlines', () => {
   const [batch] = typingBatches('é👨‍👩‍👧\r\n');
-  assert.deepEqual(batch.filter((a) => a.type === 'keyDown').map((a) => a.value), ['é', '👨‍👩‍👧', '\uE008', '\uE007']);
+  assert.deepEqual(batch.filter((a) => a.type === 'keyDown').map((a) => a.value), ['é', '👨‍👩‍👧', '\uE008', '\uE006']);
   assert.throws(() => typingBatches('a\tb'), /tab or control/);
   assert.throws(() => typingBatches('a\uE009'), /tab or control/);
 });

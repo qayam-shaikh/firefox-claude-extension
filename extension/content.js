@@ -6,6 +6,31 @@
 var __claudeHandlers = (typeof __claudeHandlers !== 'undefined' && __claudeHandlers) || {};
 function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
 
+// Moves the focus to an element, or away from the focused one with null. In a tab that
+// isn't in front, or while another program is in use, Firefox does this without telling
+// the page. Then the page gets the events from here, so sites that check a field when you
+// leave it still do.
+function __claudeFocus(to, options) {
+  const focused = () => {
+    let el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    return el === document.body || el === document.documentElement ? null : el;
+  };
+  const from = focused();
+  let told = false;
+  const hear = () => { told = true; };
+  for (const type of ["focus", "blur"]) window.addEventListener(type, hear, true);
+  if (to) to.focus(options);
+  else if (from) from.blur();
+  for (const type of ["focus", "blur"]) window.removeEventListener(type, hear, true);
+  const now = focused();
+  if (told || now === from) return;
+  const send = (el, type, bubbles, relatedTarget) => el.dispatchEvent(new FocusEvent(type, { bubbles, composed: true, view: window, relatedTarget }));
+  // The blur event also makes Firefox send "change" if the field was edited.
+  if (from) { send(from, "blur", false, now); send(from, "focusout", true, now); }
+  if (now) { send(now, "focus", false, from); send(now, "focusin", true, from); }
+}
+
 (function () {
   if (window.__claudeBridgeInjected) return;
   window.__claudeBridgeInjected = true;
@@ -81,34 +106,229 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return null;
   }
 
-  function fire(el, type, init, Ctor) {
-    el.dispatchEvent(new (Ctor || MouseEvent)(type, Object.assign({ bubbles: true, cancelable: true, view: window }, init)));
+  // ---- mouse ----
+  function deepFromPoint(x, y) {
+    let el = document.elementFromPoint(x, y);
+    while (el && el.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  }
+
+  const parentOf = (node) => node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
+
+  function holds(el, node) {
+    for (let n = node; n; n = parentOf(n)) if (n === el) return true;
+    return false;
+  }
+
+  function deepActive() {
+    let el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    return el;
+  }
+
+  const CLICK_FOCUS = "input, select, textarea, button, a[href], area[href], summary, iframe, [tabindex], audio[controls], video[controls]";
+
+  function focusTarget(el) {
+    for (let n = el; n; n = parentOf(n)) {
+      if (n.matches(CLICK_FOCUS) && !n.matches(":disabled")) return n;
+      if (n.isContentEditable && !(n.parentElement && n.parentElement.isContentEditable)) return n;
+    }
+    return null;
+  }
+
+  const isTextField = (el) => el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|search|url|tel|password|email|number)$/.test(el.type));
+  const kind = (c) => (/\s/.test(c) ? 0 : /[\p{L}\p{N}\p{M}_]/u.test(c) ? 1 : 2);
+
+  // The run of characters of one kind (word, space, punctuation) around offset i.
+  function wordAt(text, i) {
+    if (!text) return [0, 0];
+    let a = Math.min(i, text.length - 1);
+    if (i > 0 && (i >= text.length || kind(text[i]) !== 1) && kind(text[i - 1]) === 1) a = i - 1;
+    let b = a + 1;
+    const k = kind(text[a]);
+    while (a > 0 && kind(text[a - 1]) === k) a--;
+    while (b < text.length && kind(text[b]) === k) b++;
+    return [a, b];
+  }
+
+  function blockOf(el) {
+    while (el.parentElement && /^(inline|contents)/.test(getComputedStyle(el).display)) el = el.parentElement;
+    return el;
+  }
+
+  // What a real press does besides its events: move the focus, place the caret, and
+  // select the word (count 2) or paragraph (count 3).
+  function pressEffects(target, x, y, count, shift) {
+    const focusable = focusTarget(target);
+    const active = deepActive();
+    __claudeFocus(focusable, { preventScroll: true, focusVisible: false });
+
+    const at = document.caretPositionFromPoint(x, y);
+    if (focusable && isTextField(focusable)) {
+      if (focusable.selectionStart === null) { if (count > 1) focusable.select(); return; }
+      const value = focusable.value;
+      const offset = at && at.offsetNode === focusable ? at.offset : value.length;
+      if (count === 2) focusable.setSelectionRange(...wordAt(value, offset));
+      else if (count === 3 && focusable.tagName === "TEXTAREA") {
+        const end = value.indexOf("\n", offset);
+        focusable.setSelectionRange(value.lastIndexOf("\n", offset - 1) + 1, end === -1 ? value.length : end);
+      } else if (count === 3) focusable.select();
+      else if (shift && focusable === active) focusable.setSelectionRange(Math.min(focusable.selectionStart, offset), Math.max(focusable.selectionStart, offset));
+      else focusable.setSelectionRange(offset, offset);
+      return;
+    }
+    const sel = window.getSelection();
+    if (!at || (focusable && !focusable.isContentEditable) || getComputedStyle(target).userSelect === "none") {
+      if (!focusable) sel.removeAllRanges();
+      return;
+    }
+    if (shift && sel.rangeCount) { sel.extend(at.offsetNode, at.offset); return; }
+    sel.collapse(at.offsetNode, at.offset);
+    if (count === 2 && at.offsetNode.nodeType === Node.TEXT_NODE) {
+      const [a, b] = wordAt(at.offsetNode.data, at.offset);
+      const range = document.createRange();
+      range.setStart(at.offsetNode, a);
+      range.setEnd(at.offsetNode, b);
+      // Only when the point is on the word, not somewhere after the end of a line.
+      if ([...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } else if (count === 3) {
+      const block = blockOf(target);
+      if (block !== document.body && block !== document.documentElement) sel.selectAllChildren(block);
+    }
+  }
+
+  const BUTTONS = { left: 0, middle: 1, right: 2 };
+  const BUTTON_BITS = { left: 1, middle: 4, right: 2 };
+  const CLICK_MODIFIERS = { ctrl: ["Control", 17], shift: ["Shift", 16], alt: ["Alt", 18], meta: ["Meta", 91] };
+
+  function modifierKey(type, name, held) {
+    const [key, keyCode] = CLICK_MODIFIERS[name];
+    const target = deepActive() || document.body || document.documentElement;
+    target.dispatchEvent(new KeyboardEvent(type, {
+      key, keyCode, which: keyCode, code: key + "Left", location: 1, bubbles: true, cancelable: true, composed: true, view: window,
+      ctrlKey: held.has("ctrl"), shiftKey: held.has("shift"), altKey: held.has("alt"), metaKey: held.has("meta"),
+    }));
+  }
+
+  // The events of a real click at (x, y), in Firefox's order.
+  function mouseClick(target, x, y, button, count, held) {
+    const base = {
+      bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y,
+      screenX: x + window.mozInnerScreenX, screenY: y + window.mozInnerScreenY,
+      ctrlKey: held.has("ctrl"), shiftKey: held.has("shift"), altKey: held.has("alt"), metaKey: held.has("meta"),
+    };
+    const send = (type, init, Ctor = MouseEvent) => target.dispatchEvent(new Ctor(type, Object.assign({}, base, init)));
+    const pointer = (type, init) => send(type, Object.assign({ pointerId: 0, pointerType: "mouse", isPrimary: true }, init), PointerEvent);
+    const code = BUTTONS[button];
+    const down = { button: code, buttons: BUTTON_BITS[button] };
+    const up = { button: code, buttons: 0 };
+    const still = { button: 0, buttons: 0 };
+    const enter = { bubbles: false, cancelable: false };
+
+    pointer("pointerover", still);
+    pointer("pointerenter", Object.assign({}, still, enter));
+    send("mouseover", still);
+    send("mouseenter", Object.assign({}, still, enter));
+    pointer("pointermove", still);
+    send("mousemove", still);
+
+    const disabled = !!target.closest(":disabled");
+    for (let n = 1; n <= count; n++) {
+      const suppressed = !pointer("pointerdown", Object.assign({ pressure: 0.5 }, down));
+      if (disabled) {
+        __claudeFocus(null);
+      } else if (!suppressed && send("mousedown", Object.assign({ detail: n }, down))) {
+        if (button !== "right" || !window.getSelection().toString()) pressEffects(target, x, y, n, held.has("shift"));
+      }
+      if (button === "right" && !disabled) pointer("contextmenu", down);
+      pointer("pointerup", up);
+      if (disabled) continue;
+      if (!suppressed) send("mouseup", Object.assign({ detail: n }, up));
+      if (button !== "left") { pointer("auxclick", Object.assign({ detail: n }, up)); continue; }
+      // A dispatched click runs the element's activation (link, checkbox, submit...) once.
+      const notCancelled = pointer("click", Object.assign({ detail: n }, up));
+      const label = target.closest("label");
+      if (notCancelled && label && label.control && !holds(label.control, target) && !label.control.matches(":disabled")) {
+        __claudeFocus(label.control, { preventScroll: true, focusVisible: false });
+      }
+      if (n === 2) send("dblclick", Object.assign({ detail: 2 }, up));
+    }
+    return disabled;
+  }
+
+  function clickNote(target, button, held, disabled) {
+    if (disabled) return "The element is disabled, so the click did nothing.";
+    const link = target.closest("a[href], area[href]");
+    if (link && (button === "middle" || (button === "left" && (held.has("ctrl") || held.has("meta") || held.has("shift"))))) {
+      return "A synthetic " + (button === "middle" ? "middle" : "modified") + " click does not open a new tab or window. Use firefox_new_tab with " + link.href;
+    }
+    if (button === "right") return "The page received the right click, but Firefox's own context menu does not open in this mode.";
+    if (button === "left" && link && link.target === "_blank") return "This link opens in a new tab. Check firefox_list_tabs; if Firefox blocked it, use firefox_new_tab with " + link.href;
+    if (/^I?FRAME$/.test(target.tagName)) return "The click landed on a frame; this mode can't reach the elements inside it.";
+    const control = target.closest("select, input") || (target.closest("label") || {}).control;
+    if (control && control.tagName === "SELECT") return "A synthetic click can't open the dropdown; use firefox_select_option.";
+    if (control && control.tagName === "INPUT" && /^(file|color)$/.test(control.type)) return "A synthetic click can't open the native picker.";
+    if (control && control.tagName === "INPUT" && control.type === "range") return "A synthetic click does not move a slider; use firefox_press_key with the arrow keys.";
+    return undefined;
   }
 
   async function click(p) {
+    const button = p.button || "left";
+    const count = p.count || 1;
+    const held = new Set(p.modifiers || []);
+    if (!(button in BUTTONS)) throw new Error("button must be left, right or middle.");
+    if (!Number.isInteger(count) || count < 1 || count > 3) throw new Error("count must be 1, 2 or 3.");
+    for (const m of held) if (!(m in CLICK_MODIFIERS)) throw new Error("modifiers may only contain ctrl, shift, alt and meta.");
+
     let el = findEl(p);
+    let target;
     let x, y;
     if (el) {
-      el.scrollIntoView({ block: "center", inline: "center" });
-      await sleep(50);
-      const r = el.getBoundingClientRect();
-      x = r.left + r.width / 2; y = r.top + r.height / 2;
+      let r = el.getBoundingClientRect();
+      if (r.left < 0 || r.top < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight) {
+        el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        await sleep(50);
+        r = el.getBoundingClientRect();
+      }
+      x = (Math.max(r.left, 0) + Math.min(r.right, window.innerWidth)) / 2;
+      y = (Math.max(r.top, 0) + Math.min(r.bottom, window.innerHeight)) / 2;
+      // What a real click there would hit, if that is part of the element.
+      const hit = deepFromPoint(x, y);
+      target = hit && holds(el, hit) ? hit : el;
     } else if (typeof p.x === "number" && typeof p.y === "number") {
       x = p.x; y = p.y;
-      el = document.elementFromPoint(x, y);
-      if (!el) throw new Error("No element at coordinates " + x + "," + y);
+      target = deepFromPoint(x, y);
+      if (!target) throw new Error("No element at coordinates " + x + "," + y);
     } else {
       throw new Error("click needs a ref, selector, or x and y.");
     }
-    const init = { clientX: x, clientY: y, button: 0 };
-    fire(el, "pointerover", init, PointerEvent);
-    fire(el, "pointerdown", init, PointerEvent);
-    fire(el, "mousedown", init);
-    if (el.focus) el.focus();
-    fire(el, "pointerup", init, PointerEvent);
-    fire(el, "mouseup", init);
-    el.click();
-    return {};
+    x = Math.round(x); // real mouse events carry whole CSS pixels
+    y = Math.round(y);
+
+    const down = new Set();
+    for (const m of held) { down.add(m); modifierKey("keydown", m, down); }
+    // Untrusted modified clicks must not be left to do something other than a real one:
+    // without this, Firefox would follow the link in this tab.
+    const link = target.closest("a[href], area[href]");
+    const newTab = link && button === "left" && (held.has("ctrl") || held.has("meta") || held.has("shift"));
+    const stay = (e) => e.preventDefault();
+    if (newTab) window.addEventListener("click", stay);
+    let disabled;
+    try {
+      disabled = mouseClick(target, x, y, button, count, held);
+    } finally {
+      if (newTab) window.removeEventListener("click", stay);
+    }
+    for (const m of [...down].reverse()) { down.delete(m); modifierKey("keyup", m, down); }
+    const note = clickNote(target, button, held, disabled);
+    return note ? { note } : {};
   }
 
   function setNative(el, value) {
@@ -130,7 +350,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const el = findEl(p) || document.activeElement;
     if (!el || el === document.body) throw new Error("No element to type into. Pass a ref or selector.");
     el.scrollIntoView({ block: "center" });
-    el.focus();
+    __claudeFocus(el);
     if (el.isContentEditable) {
       if (p.clear) { document.execCommand("selectAll", false, null); document.execCommand("delete", false, null); }
       if (!document.execCommand("insertText", false, p.text)) {
@@ -152,17 +372,77 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return {};
   }
 
-  function press_key(p) {
-    if (!p.key) throw new Error("press_key needs a key.");
-    pressKey(document.activeElement || document.body, p.key);
-    return {};
+  // ---- scrolling ----
+  const root = () => document.scrollingElement || document.documentElement;
+
+  function canScroll(el, axis, delta) {
+    if (!delta) return false;
+    const size = axis === "y" ? el.clientHeight : el.clientWidth;
+    const full = axis === "y" ? el.scrollHeight : el.scrollWidth;
+    const at = axis === "y" ? el.scrollTop : el.scrollLeft;
+    if (full - size < 1 || (delta < 0 ? at <= 0 : at >= full - size - 1)) return false;
+    const prop = axis === "y" ? "overflowY" : "overflowX";
+    if (el === root()) return [el, document.body].every((n) => !n || !/hidden|clip/.test(getComputedStyle(n)[prop]));
+    return el.tagName === "TEXTAREA" || /auto|scroll|overlay/.test(getComputedStyle(el)[prop]);
   }
 
-  function scroll(p) {
+  // el or its nearest ancestor that can move that way; null if only the page is left.
+  function scrollableFrom(el, dx, dy) {
+    for (; el && el !== document.body && el !== root(); el = parentOf(el)) {
+      if (canScroll(el, "x", dx) || canScroll(el, "y", dy)) return el;
+    }
+    return null;
+  }
+
+  // Typing makes Firefox scroll to the text cursor on the next frame. In a hidden tab that
+  // frame can come much later and would undo our scroll, so wait for one frame first
+  // (an animation needs one to finish). background.js wakes the tab up to make it quick.
+  const nextFrame = () => Promise.race([document.documentElement.animate([], 1).finished.catch(() => {}), sleep(1000)]);
+
+  async function scroll(p) {
     const el = findEl(p);
-    if (el) el.scrollIntoView({ block: "center" });
-    else window.scrollBy({ top: typeof p.dy === "number" ? p.dy : 600, behavior: "instant" });
-    return {};
+    if (document.hidden) await nextFrame();
+    if (el && p.dx === undefined && p.dy === undefined) {
+      el.scrollIntoView({ block: "center" });
+      return {};
+    }
+    const dx = typeof p.dx === "number" ? p.dx : 0;
+    const dy = typeof p.dy === "number" ? p.dy : typeof p.dx === "number" ? 0 : 600;
+
+    // Where the wheel would turn: over the element, else the middle of the screen.
+    let x = window.innerWidth / 2, y = window.innerHeight / 2;
+    if (el) {
+      let r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.right <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) {
+        el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        r = el.getBoundingClientRect();
+      }
+      x = (Math.max(r.left, 0) + Math.min(r.right, window.innerWidth)) / 2;
+      y = (Math.max(r.top, 0) + Math.min(r.bottom, window.innerHeight)) / 2;
+    }
+    const hit = deepFromPoint(x, y) || document.body || document.documentElement;
+    const over = el && !holds(el, hit) ? el : hit;
+
+    const page = root();
+    let box = el ? scrollableFrom(el, dx, dy) : null;
+    if (!box && (el || canScroll(page, "x", dx) || canScroll(page, "y", dy))) box = page;
+    if (!box) box = scrollableFrom(hit, dx, dy) || page;
+
+    const before = [box.scrollLeft, box.scrollTop];
+    const pageBefore = [window.scrollX, window.scrollY];
+    const allowed = over.dispatchEvent(new WheelEvent("wheel", {
+      bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, deltaX: dx, deltaY: dy, deltaMode: 0,
+    }));
+    if (allowed) box.scrollBy({ left: dx, top: dy, behavior: "instant" });
+    // Measured, so scroll snapping, limits and pages that scroll on wheel show up.
+    let moved = { x: Math.round(box.scrollLeft - before[0]), y: Math.round(box.scrollTop - before[1]) };
+    if (!moved.x && !moved.y && box !== page) moved = { x: Math.round(window.scrollX - pageBefore[0]), y: Math.round(window.scrollY - pageBefore[1]) };
+    const data = { scrolled: moved };
+    if (!moved.x && !moved.y) {
+      data.note = allowed ? "Nothing moved: there is nothing to scroll further in that direction here."
+        : "Nothing moved: the page handled the wheel event itself and cancelled scrolling.";
+    }
+    return data;
   }
 
   function select_option(p) {
@@ -315,7 +595,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return data;
   }
 
-  __claudeRegister({ pointer_target, pointer_watch, pointer_last, key_watch, key_count, focus_state, snapshot, click, type, press_key, scroll, select_option, wait_for, get_text, eval_js });
+  __claudeRegister({ pointer_target, pointer_watch, pointer_last, key_watch, key_count, focus_state, snapshot, click, type, scroll, select_option, wait_for, get_text, eval_js });
 
   browser.runtime.onMessage.addListener((msg) => {
     const h = __claudeHandlers[msg && msg.cmd];

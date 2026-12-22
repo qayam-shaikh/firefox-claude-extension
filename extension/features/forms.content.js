@@ -146,7 +146,7 @@
     const want = toBool(value);
     const matches = (e) => e.checked === want && !e.indeterminate;
     if (matches(el)) return { type: "checkbox", checked: want, changed: false };
-    el.focus();
+    __claudeFocus(el);
     el.click();
     if (el.isConnected && !matches(el) && el.checked !== want) el.click(); // indeterminate needs two
     const now = await settle(el, p);
@@ -196,7 +196,7 @@
     refuseLocked(target, kind === "radio" ? "radio" : "aria-radio");
     const result = { type: "radio", checked: true, value: radioValue(target) };
     if (isChecked(target)) return Object.assign(result, { changed: false });
-    target.focus();
+    __claudeFocus(target);
     target.click();
     // A selector like input[value=a] still names the same radio after a re-render; a group match may not.
     await sleep(SETTLE_MS);
@@ -209,7 +209,7 @@
     const want = toBool(value);
     const state = (e) => e.getAttribute("aria-checked");
     if (state(el) === String(want)) return { type: role(el), checked: want, changed: false };
-    el.focus();
+    __claudeFocus(el);
     el.click();
     let now = await settle(el, p);
     if (now && state(now) !== String(want) && state(now) === "mixed") { now.click(); now = await settle(now, p); }
@@ -243,7 +243,7 @@
       return Object.assign(result(el), { changed: false });
     }
     const setSelected = Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, "selected").set;
-    el.focus();
+    __claudeFocus(el);
     if (el.multiple) for (const o of opts) setSelected.call(o, chosen.includes(o));
     else setSelected.call(chosen[0], true);
     emit(el);
@@ -306,7 +306,7 @@
     const wanted = prepare(el, kind, value);
     const secret = kind === "password";
     const before = el.value;
-    el.focus();
+    __claudeFocus(el);
     nativeSet(el, wanted);
     const accepted = el.value; // the browser may have sanitised or clamped it
     emit(el, "insertReplacementText", secret ? null : accepted);
@@ -333,7 +333,7 @@
   async function setEditable(el, p, value) {
     const wanted = toText(value).replace(/\r\n?/g, "\n");
     const before = el.innerText;
-    el.focus();
+    __claudeFocus(el);
     const range = document.createRange();
     range.selectNodeContents(el);
     const sel = window.getSelection();

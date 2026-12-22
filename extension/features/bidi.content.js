@@ -98,7 +98,7 @@
 
   // Put the keyboard focus on the field: caret at the end, or everything selected.
   function prepare(el, caret) {
-    el.focus({ preventScroll: true });
+    __claudeFocus(el, { preventScroll: true });
     if (el.isContentEditable) {
       const range = document.createRange();
       range.selectNodeContents(el);

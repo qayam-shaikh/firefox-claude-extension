@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>input react fixture</title>
+<style>body { font: 16px monospace; }</style>
+<!-- A controlled input the way React does it: the instance "value" setter records what the
+     framework last saw, and an input event counts only if the DOM value differs from that. -->
+<input id="name"> <textarea id="area"></textarea>
+<input id="upper">
+<input id="blocked">
+<button id="btn">after</button>
+<script>
+  window.model = {};
+  window.changes = [];
+  window.log = [];
+  function control(el, transform = (v) => v) {
+    const native = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value");
+    let tracked = el.value;
+    Object.defineProperty(el, "value", {
+      configurable: true,
+      get() { return native.get.call(this); },
+      set(v) { tracked = String(v); native.set.call(this, v); },
+    });
+    el.addEventListener("input", () => {
+      const now = native.get.call(el);
+      if (now === tracked) return;
+      tracked = now;
+      model[el.id] = transform(now);
+      changes.push(model[el.id]);
+      el.value = model[el.id]; // re-render
+    });
+  }
+  control(document.getElementById("name"));
+  control(document.getElementById("area"));
+  control(document.getElementById("upper"), (v) => v.toUpperCase());
+  // A page that handles the keys itself.
+  const blocked = document.getElementById("blocked");
+  blocked.addEventListener("keydown", (e) => { log.push("down " + e.key); e.preventDefault(); });
+  for (const t of ["keypress", "beforeinput", "input", "keyup"]) blocked.addEventListener(t, (e) => log.push(t));
+  window.state = () => ({
+    model, changes,
+    values: [...document.querySelectorAll("input, textarea")].map((e) => e.value),
+    focus: document.activeElement.id,
+  });
+</script>
