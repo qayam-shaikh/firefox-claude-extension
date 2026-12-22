@@ -261,7 +261,7 @@ Claude Code <-MCP-> server/index.js --(JSON lines over stdin/stdout)--> server/u
 
     KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
 
-then reloads udev and re-triggers `/dev/uinput`. `scripts/remove-real-input.sh` (pkexec) deletes the rule.
+then reloads udev and re-triggers `/dev/uinput`. `scripts/remove-real-input.sh` (pkexec) deletes the rule and takes the access away at once.
 
 ## uinput_helper.py (Python 3, stdlib only, run as `python3 -I`)
 

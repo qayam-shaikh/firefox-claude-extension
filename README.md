@@ -165,7 +165,8 @@ Works on Linux with GNOME (Wayland).
    ```
    pkexec /home/qayam-shaikh/Projects/firefox-claude/scripts/remove-real-input.sh
    ```
-2. Log out and back in, to be sure the access is gone.
+2. Read the last lines. **Access is gone** means it worked. If they say **Access is NOT gone**, restart the computer.
+3. Close Claude Code. A program that was already using the access keeps it until it closes.
 
 **What protects you:**
 - It clicks only after the page sees the mouse in the right place.
