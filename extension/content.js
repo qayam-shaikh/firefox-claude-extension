@@ -710,12 +710,14 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     // Keys and text would otherwise land somewhere else.
     if (deepActive() !== el) throw new Error("The editor could not take the focus. Try firefox_click on it first.");
     const value = text.replace(/\r\n?/g, "\n");
-    if (!el.closest(".xterm")) { // in a terminal these keys mean something else
+    const terminal = el.closest(".xterm");
+    if (!terminal) { // there these keys mean something else
       if (clear) await press("ctrl+a");
       else if (aimed) await press("ctrl+End");
     }
-    if (!value) { if (clear) await press("Delete"); return; }
-    if (paste(el, value)) document.execCommand("insertText", false, value);
+    if (!value) { if (clear && !terminal) await press("Delete"); return; }
+    // A terminal takes the paste without cancelling it.
+    if (paste(el, value) && !terminal) document.execCommand("insertText", false, value);
   }
 
   // Date segments select themselves and take their digits from the keyboard only.

@@ -6,6 +6,7 @@
     <div id="redraw" contenteditable></div>
     <div id="cm" class="CodeMirror"><div style="overflow: hidden; width: 3px; height: 0"><textarea></textarea></div><pre></pre></div>
     <div id="own-code"><textarea style="position: absolute; opacity: 0; width: 1px; height: 1em"></textarea><pre></pre></div>
+    <div id="term" class="terminal xterm"><textarea style="position: absolute; opacity: 0; width: 0; height: 0"></textarea></div>
     <span id="day" role="spinbutton" contenteditable tabindex="0">DD</span>
     <input id="picker">
     <div style="display: contents"><textarea id="boxless"></textarea></div>`;
@@ -83,6 +84,14 @@
     });
     editors[id] = { reset: (s) => { text = s; from = to = 0; input.value = ''; show(); }, text: () => text };
   }
+
+  // Like xterm: takes a paste without cancelling it, and typed text from "input".
+  const term = $('term').querySelector('textarea');
+  let line = '';
+  term.addEventListener('paste', (e) => { e.stopPropagation(); line += e.clipboardData.getData('text/plain'); term.value = ''; });
+  term.addEventListener('input', (e) => { if (e.inputType === 'insertText') line += e.data; });
+  term.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); line += '\r'; } });
+  editors.term = { reset: () => { line = ''; }, text: () => line };
 
   // A date segment: selects itself, takes digits from keydown and nothing else.
   const day = $('day');

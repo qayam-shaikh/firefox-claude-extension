@@ -129,6 +129,13 @@ const editors = [
       assert.equal(await text(id), '', target);
     }
   }],
+  ['a terminal gets the text once', async () => {
+    await reset('term');
+    await type('#term textarea', 'help', { submit: true });
+    assert.equal(await text('term'), 'help\r');
+    await tool('type', { tabId, text: 'ls', mode: 'dom' });
+    assert.equal(await text('term'), 'help\rls');
+  }],
   ['a date segment takes digits', async () => {
     await reset('day');
     await type('#day', '22');

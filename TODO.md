@@ -4,7 +4,6 @@
 
 - The whole thing on Windows and macOS, by a person. The server's unit tests run there.
 - Firefox-based browsers such as Zen, LibreWolf, Waterfox and Floorp.
-- Typing into Ace editors and terminals (xterm) on real websites. The tests use small stand-ins for the editors.
 - The scripts that turn trusted input on and off, and `scripts/remove-real-input.sh`, on a real system. Their tests use copies and stand-ins.
 - Typing with the real keyboard while Caps Lock is on. Its test uses a stand-in for the keyboard light.
 
