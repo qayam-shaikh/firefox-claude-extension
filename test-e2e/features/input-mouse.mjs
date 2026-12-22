@@ -12,11 +12,8 @@ const forwarded = (log) => log.map((e) => (e.type === 'click' && /check$/.test(e
 
 try {
   // ---- Tab ----
-  // Up to the last stop: after it, dom mode starts over (checked below).
-  for (const n of [1, 4, 8, 14, 19, 22, 26, 30, 33, 36]) {
-    await compare(`Tab x${n}`, null, [K('Tab', n)]);
-  }
-  for (const n of [1, 3, 6, 16]) await compare(`shift+Tab x${n}`, null, [K('shift+Tab', n)]);
+  // The last stop comes at the end: after it, dom mode starts over (see input.mjs).
+  for (const n of [1, 4, 8, 14, 19, 22, 26, 30, 33]) await compare(`Tab x${n}`, null, [K('Tab', n)]);
   await compare('Tab from a tabindex=-1 element', focus('tim'), keys('Tab'));
   await compare('shift+Tab from a tabindex=-1 element', focus('tim'), keys('shift+Tab'));
   await compare('Tab from a checked radio', `${el('r2')}.checked = true; ${focus('check')}`, keys('Tab', 'Tab', 'shift+Tab', 'shift+Tab'));
@@ -181,6 +178,10 @@ try {
     await scroll({ selector: '#link' });
     assert.ok(await js('scrollY < 600'));
   });
+
+  o.leavesPage();
+  await compare('Tab x36', null, [K('Tab', 36)]);
+  for (const n of [1, 3, 6, 16]) await compare(`shift+Tab x${n}`, null, [K('shift+Tab', n)]);
 } catch (e) {
   console.log('FAIL setup: ' + e.stack);
   process.exitCode = 1;

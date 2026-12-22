@@ -40,17 +40,15 @@ export async function startOracle({ wsPort, httpPort, bidiPort }) {
 
   const js = async (code, tab = tabId) => (await tool('eval_js', { tabId: tab, code })).result;
 
+  // Real Tab keys can leave the page for Firefox's own buttons, and nothing here gives it the
+  // focus back. Without it a page hears of no focus or change, so checks that do this come last.
+  let left = false;
+  const leavesPage = () => { left = true; };
+
   // A new URL every time, so it is always a full load.
   async function open(setup, file = 'input.html') {
-    const load = () => tool('navigate', { tabId, url: `${base}/${file}?n=${++page}` });
-    await load();
-    // Real Tab keys can leave the page for Firefox's own buttons. Then the next page doesn't
-    // have the focus either, and gets no focus or change events. A click gives it back.
-    if (!(await js('document.hasFocus()'))) {
-      await tool('click', { tabId, x: 1, y: 1, mode: 'trusted' });
-      await load();
-      assert.ok(await js('document.hasFocus()'), 'the test page did not get the focus');
-    }
+    await tool('navigate', { tabId, url: `${base}/${file}?n=${++page}` });
+    if (!left) assert.ok(await js('document.hasFocus()'), 'the test page does not have the focus');
     await js(`${setup || ''}; log.length = 0; 0`);
   }
 
@@ -107,7 +105,7 @@ export async function startOracle({ wsPort, httpPort, bidiPort }) {
     process.exit(failed ? 1 : 0);
   }
 
-  return { tool, tabId, base, js, open, check, compare, record, settled, finish };
+  return { tool, tabId, base, js, open, check, compare, record, settled, leavesPage, finish };
 }
 
 export const K = (key, repeat) => ['press_key', { key, ...(repeat && { repeat }) }];
