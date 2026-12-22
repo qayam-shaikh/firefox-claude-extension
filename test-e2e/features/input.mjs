@@ -28,6 +28,9 @@ try {
   await compare('read-only field', focus('ro'), keys('a', 'Backspace'));
   await compare('number field typing', focus('num'), keys('1', '2', 'Backspace'));
   await compare('number arrows', focus('num'), keys('ArrowUp', 'ArrowUp', 'ArrowDown'));
+  const anyStep = (id, value) => `${el(id)}.step = "any"; ${el(id)}.value = "${value}"; ${focus(id)}`;
+  await compare('number arrows, step any', anyStep('num', '1.7'), keys('ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown'));
+  await compare('number arrows, step any, up to the maximum', `${el('num')}.max = "10.5"; ${anyStep('num', '8.8')}`, keys('ArrowUp', 'ArrowUp', 'ArrowUp'));
   await compare('email and password typing', focus('mail'), keys('a', '@', 'b', 'Backspace', 'Tab'));
 
   await compare('Enter: change, default button, submit', focus('a'), keys('x', 'Enter'));
@@ -82,10 +85,25 @@ try {
 
   // ---- controls ----
   await compare('range keys', focus('range'), keys('ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'PageUp', 'PageDown', 'End', 'Home'));
+  await compare('range keys, step any', anyStep('range', '20.5'), keys('ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'PageUp', 'PageDown', 'End', 'ArrowUp', 'Home', 'ArrowDown'));
+  await compare('range page keys, big step', `${el('range')}.step = "40"; ${focus('range')}`, keys('PageUp', 'PageDown', 'PageDown'));
+  await compare('range keys, right to left', `${el('range')}.dir = "rtl"; ${focus('range')}`, keys('ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowUp'));
   await compare('radio arrows', focus('r1'), keys('ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowUp'));
   await compare('select keys', focus('sel'), keys('ArrowDown', 'ArrowDown', 'ArrowUp', 'End', 'Home', 'ArrowUp'));
   await compare('Escape in a search field', `${focus('search')}; ${el('search')}.value = "abc"`, keys('Escape'));
   await compare('Escape closes a modal dialog', `${el('dlg')}.showModal()`, keys('Escape'));
+  // A modal dialog inside a component.
+  const INNER = `const c = document.body.appendChild(document.createElement("div")); c.attachShadow({ mode: "open" }).innerHTML =
+    '<dialog><input id="si"><button id="sb">x</button></dialog>'; window.sdlg = c.shadowRoot.firstChild; sdlg.showModal();
+    const plain = state; window.state = () => ({ ...plain(), sdlg: sdlg.open })`;
+  await compare('Escape closes a modal dialog inside a component', INNER, keys('Escape'));
+  await compare('Tab in a modal dialog inside a component', INNER, keys('Tab'));
+  await check('Tab stays in a modal dialog inside a component', async () => {
+    await open(INNER);
+    const seen = [];
+    for (let i = 0; i < 4; i++) { await tool('press_key', { tabId, key: 'Tab', mode: 'dom' }); seen.push(await js('state().focus')); }
+    assert.deepEqual(seen, ['sb', 'body', 'si', 'sb']);
+  });
   await compare('Escape closes a popover', `${el('pop')}.showPopover()`, keys('Escape'));
   await compare('Tab inside a modal dialog', `${el('dlg')}.showModal()`, keys('Tab'));
 

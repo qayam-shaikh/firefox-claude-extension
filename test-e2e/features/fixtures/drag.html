@@ -2,6 +2,7 @@
 <meta charset="utf-8">
 <title>Drag like a hand</title>
 <style>
+  html { overflow-anchor: none; } /* moving an item out of view must not scroll the page */
   body { margin: 0; font: 14px/20px monospace; user-select: none; }
   .track { position: relative; width: 420px; height: 24px; margin: 6px 10px; background: #ddd; }
   .thumb { position: absolute; left: 0; top: 0; width: 20px; height: 24px; background: #36c; display: block; }

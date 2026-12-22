@@ -31,6 +31,10 @@ try {
   for (const id of ['btn', 'btntext', 'check', 'lab', 'wcheck', 'wrap', 'r2', 'link', 'linktext', 'go', 'sum', 'off', 'disbtn', 'ti0', 'tim', 'para', 'word', 'canvas', 'a', 'ta', 'rich', 'host', 'det', 'box']) {
     await compare(`click on #${id}`, null, [C(`#${id}`)], id === 'lab' || id === 'wrap' ? forwarded : undefined);
   }
+  // Things with a click of their own inside a label, and plain things in a disabled group.
+  const TOP = `document.body.insertAdjacentHTML("afterbegin", '<label id="terms"><input type="checkbox" id="agreecheck"> I accept the <a id="tlink" href="#t">terms</a> '
+    + '<span id="tspan" tabindex="0">more</span> <button id="tbtn">b</button></label><fieldset disabled><div id="fdiv">text</div><a id="flink" href="#f">link</a></fieldset>')`;
+  for (const id of ['tlink', 'tspan', 'tbtn', 'fdiv', 'flink']) await compare(`click on #${id}`, TOP, [C(`#${id}`)], forwarded);
   await compare('click by coordinates', null, [['click', { x: 60, y: 640 }]]);
   await compare('click moves the focus away', focus('a'), [C('#para')]);
   await compare('click on a button with a listener that cancels mousedown', `${focus('a')}; ${el('btn')}.addEventListener("mousedown", (e) => e.preventDefault())`, [C('#btn')]);
@@ -102,8 +106,12 @@ try {
   });
 
   await check('modified and middle clicks on a link neither navigate nor open a tab', async () => {
-    for (const extra of [{ modifiers: ['ctrl'] }, { modifiers: ['meta'] }, { modifiers: ['shift'] }, { button: 'middle' }]) {
-      await open();
+    // Also when the page stops the event on its way, or the link holds a component.
+    const STOPS = 'document.body.addEventListener("click", (e) => e.stopPropagation())';
+    const ICON = `${el('link')}.innerHTML = '<span id="icon"></span>'; ${el('icon')}.attachShadow({ mode: "open" }).innerHTML = "<b>icon</b>"`;
+    for (const [setup, extra] of [[null, { modifiers: ['ctrl'] }], [null, { modifiers: ['meta'] }], [null, { modifiers: ['shift'] }], [null, { button: 'middle' }],
+      [STOPS, { modifiers: ['ctrl'] }], [ICON, { modifiers: ['ctrl'] }]]) {
+      await open(setup);
       const tabs = (await tool('list_tabs')).length;
       const r = await click({ selector: '#link', ...extra });
       assert.match(r.note, /firefox_new_tab with http.*#linked/, show(extra));

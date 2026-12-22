@@ -20,15 +20,14 @@
   }
 
   // { el, x, y } for a ref/selector (its centre) or a viewport point.
-  function resolve(spec, what, scroll = true) {
+  function resolve(spec, what) {
     let el = findEl(spec);
     if (el) {
-      if (scroll) el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       const r = el.getBoundingClientRect();
       return { el, x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
     if (typeof spec.x === "number" && typeof spec.y === "number") {
-      el = document.elementFromPoint(spec.x, spec.y);
+      el = deepFromPoint(spec.x, spec.y);
       if (!el) throw new Error("No element at coordinates " + spec.x + "," + spec.y);
       return { el, x: spec.x, y: spec.y };
     }
@@ -51,7 +50,13 @@
     fire(p.el, "mousemove", at(p, buttons));
   }
 
+  function scrollTo(spec) {
+    const el = findEl(spec);
+    if (el) el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  }
+
   function hover(p) {
+    scrollTo(p);
     enter(resolve(p, "hover"), 0);
     return {};
   }
@@ -171,13 +176,18 @@
 
   async function drag(p) {
     if (!p.from || !p.to) throw new Error("drag needs both from and to.");
-    // Scroll for both ends before measuring either: the page mustn't move once the button is down.
-    resolve(p.from, "drag from");
-    resolve(p.to, "drag to");
-    const from = resolve(p.from, "drag from", false);
-    const to = resolve(p.to, "drag to", false);
-    from.x = Math.round(from.x);
-    from.y = Math.round(from.y);
+    // Scroll for both ends before measuring either: the page mustn't move once the button is
+    // down. A point means what is there now, so it moves along with that.
+    const ends = [resolve(p.from, "drag from"), resolve(p.to, "drag to")].map(({ el, x, y }) => {
+      const r = el.getBoundingClientRect();
+      return { el, dx: x - r.left, dy: y - r.top };
+    });
+    scrollTo(p.from);
+    scrollTo(p.to);
+    const [from, to] = ends.map(({ el, dx, dy }) => {
+      const r = el.getBoundingClientRect();
+      return { el, x: Math.round(r.left + dx), y: Math.round(r.top + dy) };
+    });
     const hit = deepFromPoint(from.x, from.y);
     const start = hit && chain(hit).includes(from.el) ? hit : from.el;
     const capture = __claudeCapture(POINTER);

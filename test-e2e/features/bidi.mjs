@@ -150,6 +150,17 @@ await run('with --remote-debugging-port', [`--remote-debugging-port=${BIDI}`], a
     await assert.rejects(tool('click', { tabId, selector: '#under', mode: 'trusted' }), /covered/);
   });
 
+  await check('shift+click on a link opens nothing in front of the user', async () => {
+    const tabs = (await tool('list_tabs')).length;
+    await assert.rejects(tool('click', { tabId, selector: '#link', modifiers: ['shift'], mode: 'trusted' }), /in front of the user/);
+    const r = await tool('click', { tabId, selector: '#link', modifiers: ['shift'] });
+    assert.equal(r.mode, 'dom');
+    assert.match(r.note, /in front of the user.*firefox_new_tab with/);
+    await sleep(500);
+    assert.equal((await tool('list_tabs')).length, tabs);
+    assert.match(await p.js('location.pathname'), /bidi\.html/);
+  });
+
   await check('wheel scroll is trusted', async () => {
     await p.js('scrollTo(0, 0); log.length = 0');
     trusted(await tool('scroll', { tabId, dy: 500 }));

@@ -92,6 +92,21 @@
   const isRich = (el) => !!el && el.isContentEditable && !isTextControl(el) && tag(el) !== "INPUT";
   const locked = (el) => el.matches(":disabled") || el.readOnly === true;
 
+  // The next element up, the way events travel: through slots and out of shadow roots.
+  const up = (node) => node.assignedSlot || node.parentElement || node.getRootNode().host || null;
+
+  // Like document.querySelectorAll, but also inside components.
+  function deepAll(selector, root = document) {
+    const inner = [...root.querySelectorAll("*")].filter((el) => el.shadowRoot);
+    return [...root.querySelectorAll(selector), ...inner.flatMap((el) => deepAll(selector, el.shadowRoot))];
+  }
+
+  // The open modal dialog that the focus is in, else the last one.
+  function topDialog() {
+    for (let n = deepActive(); n; n = up(n)) if (n.matches("dialog:modal")) return n;
+    return deepAll("dialog:modal").pop();
+  }
+
   // A macrotask that background tabs don't slow down the way they do timers.
   const nextTask = () => new Promise((resolve) => {
     const channel = new MessageChannel();
@@ -434,7 +449,7 @@
 
   function moveFocus(back) {
     const active = deepActive();
-    const modal = [...document.querySelectorAll("dialog:modal")].pop();
+    const modal = topDialog();
     let list = tabOrder(modal ? [modal] : [document.documentElement]);
     list = radioStops(list, isPage(active) ? null : active);
     if (!list.length) return;
@@ -546,22 +561,41 @@
     changed(el);
   }
 
+  // The sum without the noise of binary fractions (1.1 - 1 = 0.10000000000000009).
+  const sum = (a, b) => Number((a + b).toFixed(10));
+
   function rangeKey(el, key) {
     const min = el.min === "" ? 0 : Number(el.min);
     const max = el.max === "" ? 100 : Number(el.max);
+    const step = Number(el.step) > 0 ? Number(el.step) : 1; // step="any" too
+    const page = Math.max(step, (max - min) / 10);
+    const right = getComputedStyle(el).direction === "rtl" ? -step : step;
+    const by = { ArrowUp: step, ArrowDown: -step, ArrowRight: right, ArrowLeft: -right, PageUp: page, PageDown: -page };
     const before = el.value;
-    if (key === "Home") setValue(el, String(min));
-    else if (key === "End") setValue(el, String(max));
-    else if (key.startsWith("Page")) setValue(el, String(Number(el.value) + (key === "PageUp" ? 1 : -1) * (max - min) / 10));
-    else if (key === "ArrowUp" || key === "ArrowRight") el.stepUp();
-    else el.stepDown();
+    // Firefox keeps the value inside the range and on a step.
+    setValue(el, String(key === "Home" ? min : key === "End" ? max : sum(Number(before), by[key])));
     if (el.value !== before) changed(el);
+  }
+
+  // stepUp() and stepDown() refuse step="any". There Firefox's own keys move by 1, up to the
+  // last whole step before the maximum.
+  function stepBy(el, by) {
+    if (el.step.trim().toLowerCase() !== "any") { if (by > 0) el.stepUp(); else el.stepDown(); return; }
+    const now = Number(el.value);
+    const min = el.min === "" ? -Infinity : Number(el.min);
+    let max = el.max === "" ? Infinity : Number(el.max);
+    if (max !== Infinity) {
+      const steps = max - (el.min === "" ? Number(el.defaultValue) : min);
+      max = sum(max, Math.floor(steps) - steps);
+    }
+    if (by > 0 ? now >= max : now <= min) return;
+    setValue(el, String(Math.min(max, Math.max(min, sum(now, by)))));
   }
 
   function numberStep(el, key) {
     if (locked(el)) return;
     const before = el.value;
-    if (key === "ArrowUp") el.stepUp(); else el.stepDown();
+    stepBy(el, key === "ArrowUp" ? 1 : -1);
     const after = el.value;
     if (after === before) return;
     setValue(el, before);
@@ -572,15 +606,16 @@
   }
 
   function escape(el) {
-    const popover = [...document.querySelectorAll("[popover]:popover-open")].filter((p) => p.popover === "auto").pop();
-    const dialog = [...document.querySelectorAll("dialog:modal")].pop();
+    const popover = deepAll("[popover]:popover-open").filter((p) => p.popover === "auto").pop();
+    const dialog = topDialog();
     if (popover && (!dialog || dialog.contains(popover))) { popover.hidePopover(); return undefined; }
     if (dialog) {
       // Not requestClose(): Firefox ignores it without a recent user gesture.
       if (dialog.getAttribute("closedby") === "none" || !dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) return undefined;
       dialog.close();
       // Firefox only moves the focus out of the closed dialog later; a real key up arrives after that.
-      if (dialog.contains(document.activeElement)) document.activeElement.blur();
+      const active = deepActive();
+      for (let n = active; n; n = up(n)) if (n === dialog) { active.blur(); break; }
       return undefined;
     }
     if (tag(el) === "INPUT" && el.type === "search" && el.value !== "" && !locked(el)) {
@@ -689,7 +724,7 @@
     return undefined;
   }
 
-  // keydown, keypress, default action, keyup.
+  // keydown, keypress, default action, keyup. `cancelled`: the page dealt with the key itself.
   async function tapKey(key, mods) {
     let allowed = emit("keydown", key, mods);
     const typed = key.key === "Enter" || (key.char && !mods.has("ctrl") && !mods.has("alt") && !mods.has("meta"));
@@ -702,10 +737,10 @@
     const released = emit("keyup", key, mods);
     // Space presses a button when the key comes up.
     if (allowed && activate && released && deepActive() === target) target.click();
-    return note;
+    return { note, cancelled: !allowed };
   }
 
-  async function press_key(p) {
+  async function pressKey(p) {
     if (!p.key) throw new Error("press_key needs a key.");
     const repeat = p.repeat === undefined ? 1 : p.repeat;
     if (!Number.isInteger(repeat) || repeat < 1 || repeat > 100) throw new Error("repeat must be a whole number from 1 to 100.");
@@ -715,15 +750,23 @@
     __claudeTellFocus(); // the page may have put the focus here itself, without hearing of it
     const held = new Set();
     for (const m of mods) { held.add(m); emit("keydown", MODIFIER_KEYS[m], held); }
-    let note;
+    let note, cancelled;
     for (let i = 0; i < repeat && main; i++) {
       if (i > 0) await nextTask();
-      note = (await tapKey(main, held)) || note;
+      const tap = await tapKey(main, held);
+      note = tap.note || note;
+      cancelled = tap.cancelled;
     }
     for (const m of [...mods].reverse()) { held.delete(m); emit("keyup", MODIFIER_KEYS[m], held); }
+    return { note, cancelled };
+  }
+
+  async function press_key(p) {
+    const { note } = await pressKey(p);
     return note ? { note } : {};
   }
 
   window.__claudeParseKey = parseKey;
+  window.__claudePressKey = pressKey;
   __claudeRegister({ press_key });
 })();

@@ -218,6 +218,7 @@ export default function register({ tool, call, log, z, bidi = sharedBidi({ log }
       if (button !== 'left') throw new NotTrustable(`A trusted ${button} click would ${button === 'right' ? "open Firefox's own menu on screen" : "paste the user's selected text into the page"}.`);
       const info = await mark('click', args);
       const point = usable(info.point, 'click');
+      if (point.link && modifiers.includes('shift')) throw new NotTrustable("A trusted shift+click on a link would open a new window or tab in front of the user.");
       if (point.picker) throw new NotTrustable('A real click here would open a native picker on screen (use firefox_select_option for a <select>).');
       await perform(await findContext(info.marker), clickActions(point, count, modifiers));
     }));

@@ -82,6 +82,7 @@
       const el = found || document.elementFromPoint(point.x, point.y);
       point.draggable = draggable(el);
       point.picker = opensPicker(el);
+      point.link = !!__claudeLinkAt(point.x, point.y);
     }
     return point;
   }

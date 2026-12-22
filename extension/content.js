@@ -92,7 +92,17 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return el;
   }
 
-  const parentOf = (node) => node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
+  // The next element up, the way events travel: through slots and out of shadow roots.
+  const parentOf = (node) => node.assignedSlot || node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
+
+  // Like el.closest(), across components.
+  function closestUp(el, selector) {
+    for (let n = el; n; n = parentOf(n)) if (n.matches(selector)) return n;
+    return null;
+  }
+
+  const LINK = "a[href], area[href]";
+  window.__claudeLinkAt = (x, y) => closestUp(deepFromPoint(x, y), LINK);
 
   function holds(el, node) {
     for (let n = node; n; n = parentOf(n)) if (n === el) return true;
@@ -153,6 +163,16 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     replace("hasPointerCapture", (el) => state.el === el);
     return state;
   };
+
+  // The label that passes a click on el to its control. What has a use for clicks itself keeps them.
+  const OWN_CLICK = "a[href], button, input, select, textarea, details, embed, iframe, audio[controls], video[controls]";
+  function labelOf(el) {
+    for (let n = el; n; n = parentOf(n)) {
+      if (n.tagName === "LABEL") return n;
+      if (n.matches(OWN_CLICK)) return null;
+    }
+    return null;
+  }
 
   const CLICK_FOCUS = "input, select, textarea, button, a[href], area[href], summary, iframe, [tabindex], audio[controls], video[controls]";
 
@@ -263,7 +283,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     pointer("pointermove", still);
     send("mousemove", still);
 
-    const disabled = !!target.closest(":disabled");
+    const disabled = !!closestUp(target, ":disabled:not(fieldset)");
     for (let n = 1; n <= count; n++) {
       const suppressed = !pointer("pointerdown", Object.assign({ pressure: 0.5 }, down));
       const holder = capture.el;
@@ -282,8 +302,8 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
       if (button !== "left") { pointer("auxclick", Object.assign({ detail: n }, up)); continue; }
       // A dispatched click runs the element's activation (link, checkbox, submit...) once.
       const notCancelled = pointer("click", Object.assign({ detail: n }, up));
-      const label = target.closest("label");
-      if (notCancelled && label && label.control && !holds(label.control, target) && !label.control.matches(":disabled")) {
+      const label = labelOf(target);
+      if (notCancelled && label && label.control && !label.control.matches(":disabled")) {
         __claudeFocus(label.control, { preventScroll: true, focusVisible: false });
       }
       if (n === 2) send("dblclick", Object.assign({ detail: 2 }, up));
@@ -293,14 +313,14 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
 
   function clickNote(target, button, held, disabled) {
     if (disabled) return "The element is disabled, so the click did nothing.";
-    const link = target.closest("a[href], area[href]");
+    const link = closestUp(target, LINK);
     if (link && (button === "middle" || (button === "left" && (held.has("ctrl") || held.has("meta") || held.has("shift"))))) {
       return "A synthetic " + (button === "middle" ? "middle" : "modified") + " click does not open a new tab or window. Use firefox_new_tab with " + link.href;
     }
     if (button === "right") return "The page received the right click, but Firefox's own context menu does not open in this mode.";
     if (button === "left" && link && link.target === "_blank") return "This link opens in a new tab. Check firefox_list_tabs; if Firefox blocked it, use firefox_new_tab with " + link.href;
     if (/^I?FRAME$/.test(target.tagName)) return "The click landed on a frame; this mode can't reach the elements inside it.";
-    const control = target.closest("select, input") || (target.closest("label") || {}).control;
+    const control = closestUp(target, "select, input") || (labelOf(target) || {}).control;
     if (control && control.tagName === "SELECT") return "A synthetic click can't open the dropdown; use firefox_select_option.";
     if (control && control.tagName === "INPUT" && /^(file|color)$/.test(control.type)) return "A synthetic click can't open the native picker.";
     if (control && control.tagName === "INPUT" && control.type === "range") return "A synthetic click does not move a slider; use firefox_press_key with the arrow keys.";
@@ -343,18 +363,18 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const down = new Set();
     for (const m of held) { down.add(m); modifierKey("keydown", m, down); }
     // Untrusted modified clicks must not be left to do something other than a real one:
-    // without this, Firefox would follow the link in this tab.
-    const link = target.closest("a[href], area[href]");
-    const newTab = link && button === "left" && (held.has("ctrl") || held.has("meta") || held.has("shift"));
+    // without this, Firefox would follow the link in this tab. First in line, because the
+    // page may stop the event on its way.
+    const newTab = button === "left" && (held.has("ctrl") || held.has("meta") || held.has("shift")) && closestUp(target, LINK);
     const stay = (e) => e.preventDefault();
-    if (newTab) window.addEventListener("click", stay);
+    if (newTab) window.addEventListener("click", stay, true);
     const capture = __claudeCapture(0); // the mouse's id
     let disabled;
     try {
       disabled = mouseClick(target, x, y, button, count, held, capture);
     } finally {
       capture.restore();
-      if (newTab) window.removeEventListener("click", stay);
+      if (newTab) window.removeEventListener("click", stay, true);
     }
     for (const m of [...down].reverse()) { down.delete(m); modifierKey("keyup", m, down); }
     const note = clickNote(target, button, held, disabled);
@@ -447,24 +467,30 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const rich = isRich(el);
     const target = rich ? editingHost(el) : el;
     if (deepActive() !== target) return { note: "The element could not take the focus, so Enter was not pressed." };
-    // In a one-line field Enter does what press_key does.
-    if (!rich && el.tagName !== "TEXTAREA") return __claudeHandlers.press_key({ key: "Enter" });
-
-    // In a chat box or textarea a real Enter adds a line, so send the key and then the form.
     const form = el.form || el.closest("form");
     const root = el.getRootNode(); // "submit" events don't leave a shadow root
     let submitted = false;
     const seen = (e) => { if (e.target === form) submitted = true; };
     root.addEventListener("submit", seen, true);
     try {
-      const pressed = enterEvent(target, "keydown") && enterEvent(target, "keypress");
-      await nextTask();
-      enterEvent(target, "keyup");
-      // Cancelled: that was the page sending it. Submitted: a key handler already did.
-      if (!pressed || submitted) return {};
-      if (!form) return { note: "Enter was sent, but there is no form to send. If the page did not react, click its send button." };
-      form.requestSubmit();
-      return {};
+      let note, cancelled;
+      if (!rich && el.tagName !== "TEXTAREA") {
+        // In a one-line field Enter does what press_key does.
+        ({ note, cancelled } = await window.__claudePressKey({ key: "Enter" }));
+      } else {
+        // In a chat box or textarea a real Enter adds a line, so send the key and then the form.
+        cancelled = !(enterEvent(target, "keydown") && enterEvent(target, "keypress"));
+        await nextTask();
+        enterEvent(target, "keyup");
+        // Submitted: a key handler already did.
+        if (!cancelled && !submitted && form) form.requestSubmit();
+      }
+      // Cancelled: that was the page sending it.
+      if (!cancelled && !submitted) {
+        note = form ? "Enter was sent, but the form was not sent. If the page did not react, look for an empty required field or click its send button."
+          : "Enter was sent, but there is no form to send. If the page did not react, click its send button.";
+      }
+      return note ? { note } : {};
     } finally {
       root.removeEventListener("submit", seen, true);
     }

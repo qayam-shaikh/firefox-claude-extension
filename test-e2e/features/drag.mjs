@@ -93,6 +93,18 @@ try {
     assert.equal(s.cancelled, undefined, 'pointercancel although the drag was refused');
   });
   await check('sortable list with a start distance', sortable);
+  await check('a target more than a screen away, from an element and from a point', async () => {
+    const more = () => js('for (let i = 0; i < 80; i++) { const li = document.createElement("li"); li.id = "x" + i; li.textContent = i; $("sort").append(li); } 0');
+    for (const point of [false, true]) {
+      if (point) await tool('navigate', { tabId, url: `${BASE}/drag.html` });
+      await more();
+      const at = await js('(() => { const r = $("s2").getBoundingClientRect(); return { x: r.x + 30, y: r.y + 5 }; })()');
+      await drag(point ? at : '#s2', '#x70');
+      const s = await state('sort');
+      assert.equal(s.down, false, 'button still down');
+      assert.equal(await js('$("s2").previousElementSibling.id'), 'x70', point ? 'from a point' : 'from an element');
+    }
+  });
   await check('native drag and drop between lists', nativeDrop);
   await check('native drag that sets no effectAllowed', async () => {
     await drag('#plain', '#right');

@@ -135,6 +135,14 @@ try {
     assert.equal(await value('loose'), 'z');
     assert.equal(await shown('looserich'), 'z');
   });
+  await check('a form that Enter does not send says so', async () => {
+    await js(`document.body.insertAdjacentHTML('beforeend', '<form id="pair"><input id="pair1"><input id="pair2"></form><form id="need"><input id="need1"><input required><button>Go</button></form>')`);
+    for (const id of ['pair1', 'need1']) assert.match((await send(`#${id}`, 'z')).note ?? '', /the form was not sent/, id);
+    assert.match((await send('#react', 'z')).note ?? '', /there is no form to send/);
+    await js('react.value = ""; model = ""');
+    assert.deepEqual(await submits(), []);
+    for (const id of ['q', 'ownq', 'keyedq', 'search']) assert.equal((await send(`#${id}`, 'z')).note, undefined, id);
+  });
   await check('a field that cannot take the focus: Enter is not pressed elsewhere', async () => {
     await js('q.value = "other"');
     await tool('click', { tabId, selector: '#q' });
