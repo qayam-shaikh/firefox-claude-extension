@@ -30,11 +30,26 @@ if [[ "$channel" == listed ]]; then
   echo "https://addons.mozilla.org/firefox/addon/claude-extension-for-firefox/"
   exit
 fi
-npx --yes web-ext sign --channel=unlisted --source-dir extension
 
-# A fixed name, so that a release can always link to it.
+# Mozilla gives an ID to the first account that signs it, for good. So a personal copy gets
+# an ID of its own, kept in .extension-id for updates. The project's ID is for "listed".
+[[ -s .extension-id ]] || node -p '`firefox-claude-${crypto.randomUUID()}@local`' > .extension-id
+copy=web-ext-artifacts/personal
+mkdir -p "$copy"
+find "$copy" -mindepth 1 ! -name .amo-upload-uuid -delete # that file lets web-ext resume
+cp -r extension/. "$copy"
+node -e '
+  const fs = require("fs"), [, file, id] = process.argv;
+  const manifest = JSON.parse(fs.readFileSync(file));
+  manifest.browser_specific_settings.gecko.id = id;
+  fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
+' "$copy/manifest.json" "$(cat .extension-id)"
+npx --yes web-ext sign --channel=unlisted --source-dir "$copy"
+
+# A fixed name, so that the guide can tell which file to pick.
 fixed=web-ext-artifacts/firefox-claude-extension.xpi
 xpi=$(ls -t web-ext-artifacts/*.xpi | grep -vxF "$fixed" | head -1)
 cp "$xpi" "$fixed"
 echo "Signed XPI: $PWD/$fixed"
-echo "Install it via about:addons -> gear icon -> Install Add-on From File."
+echo "Remove the temporary extension in about:debugging, then install this file:"
+echo "about:addons -> gear icon -> Install Add-on From File."

@@ -97,7 +97,7 @@ Not as of December 2026. Anthropic's extension supports Chromium browsers only. 
 
 ### Does it work with Claude Desktop, Cursor, VS Code and other apps?
 
-It is a normal local MCP server, so it should work in every app that can start one. `node setup.mjs` prints the settings to paste if you don't have Claude Code. It is tested with Claude Code.
+It is a normal local MCP server, so it should work in every app that can start one. `node setup.mjs` prints the settings to paste if you don't have Claude Code. It is tested with Claude Code and with the official MCP Inspector.
 
 ### Does it work on Windows and Mac?
 

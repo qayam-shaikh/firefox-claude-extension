@@ -1,6 +1,7 @@
 node_modules/
 web-ext-artifacts/
 .amo-upload-uuid
+.extension-id
 *.xpi
 .env
 last-real-run.log

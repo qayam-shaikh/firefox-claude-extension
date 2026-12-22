@@ -110,15 +110,15 @@ All names start with `firefox_`.
 Firefox removes a temporary extension when it closes. A signed one stays. Signing is free and Mozilla does it automatically.
 
 1. Get a key and a secret at https://addons.mozilla.org/developers/addon/api/key/ (it asks you to make a free account).
-2. In the project folder, run this and paste both when it asks:
+2. In the project folder, run this and paste both when it asks. On Windows, use Git Bash.
    ```
    scripts/sign.sh
    ```
-3. Type `about:addons` in Firefox's address bar.
-4. Click the gear, then **Install Add-on From File**.
+3. Type `about:debugging#/runtime/this-firefox` in Firefox's address bar. If the extension is listed there as temporary, click **Remove**. Two copies cut each other's connection.
+4. Type `about:addons`, click the gear, then **Install Add-on From File**.
 5. Pick `web-ext-artifacts/firefox-claude-extension.xpi`.
 
-Mozilla signs each version once. To sign again, first raise `version` in `extension/manifest.json`. If Mozilla says the add-on ID is taken, change `id` in the same file to a name of your own.
+Mozilla signs each version once. To sign again, first raise `version` in `extension/manifest.json`. Your copy has an ID of its own, kept in the file `.extension-id`. Keep that file, so that an update replaces the old copy.
 
 ## Update
 
@@ -276,6 +276,7 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 | Icon says **Disconnected** | 1. Open Claude Code. 2. Run `claude mcp list` and check `firefox` is there. 3. Check the port is the same (47823). |
 | Icon says **Stopped** | Click **Let Claude connect again**. |
 | "Firefox extension not connected" | Open Firefox. Click the extension's icon. If it says **Stopped**, click **Let Claude connect again**. If not, load the extension again. |
+| "Extension connection replaced" again and again | Two copies of the extension are running, or two Firefoxes. Remove or close one. |
 | "In use by another Claude session" | Close the other Claude Code session. This one takes over within 5 seconds. |
 | "Waiting for the user to allow" | Answer the "Allow Claude?" window. Ask Claude to try again. |
 | "The user didn't allow" this site | Wait 10 minutes, or restart Firefox. |
