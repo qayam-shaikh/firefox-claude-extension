@@ -7,7 +7,8 @@ import { ref, selector, tabId } from '../schemas.js';
 export const MAX_FILES = 10;
 export const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 
-const BLOCKED_DIRS = ['/etc', '/proc', '/sys', '/dev', '/root', '/var'];
+// /private/etc is what /etc really is on macOS.
+const BLOCKED_DIRS = ['/etc', '/private/etc', '/proc', '/sys', '/dev', '/root', '/var'];
 
 const MIME = {
   txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', tsv: 'text/tab-separated-values',
@@ -34,7 +35,7 @@ export function mimeType(name) {
 
 // Why this path must not be uploaded, or null. Run it on the resolved (symlink-free) path.
 export function blockedReason(p) {
-  const parts = p.split('/');
+  const parts = p.split(/[\\/]/); // both slashes: Windows paths use "\"
   if (parts.some((c) => c.startsWith('.') && c !== '.' && c !== '..')) {
     return 'it is a hidden file or inside a hidden folder (names starting with "."), where keys, passwords and browser profiles live';
   }

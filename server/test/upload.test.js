@@ -1,19 +1,23 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import register, { MAX_TOTAL_BYTES, blockedReason, loadFiles, mimeType } from '../tools/upload.js';
 
 let dir;
+const windows = process.platform === 'win32';
+// The test folder must not itself be refused: Windows keeps temporary files in AppData,
+// and macOS keeps them behind a link under /var.
+const tempBase = async () => (windows ? homedir() : realpath(tmpdir()));
 const at = (...p) => path.join(dir, ...p);
 // Not path.join: it would collapse ".." before the code under test sees it.
 const raw = (...p) => [dir, ...p].join('/');
 
 before(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'claude-upload-'));
+  dir = await mkdtemp(path.join(await tempBase(), 'claude-upload-'));
   await mkdir(at('.secret', 'sub'), { recursive: true });
   await mkdir(at('plain'));
   await writeFile(at('a.txt'), 'hello');
@@ -44,7 +48,7 @@ test('refuses hidden files, also through symlinks and ".."', async () => {
   ]) await assert.rejects(loadFiles([p]), /Refusing to upload .*hidden/, p);
 });
 
-test('refuses system folders, also through symlinks', async () => {
+test('refuses system folders, also through symlinks', { skip: process.platform !== 'linux' && 'uses /etc/hostname, /proc and /dev of Linux' }, async () => {
   await assert.rejects(loadFiles([at('host.txt')]), /under \/etc/);
   await assert.rejects(loadFiles(['/etc/hostname']), /under \/etc/);
   await assert.rejects(loadFiles(['/proc/version']), /under \/proc/);
@@ -57,7 +61,8 @@ test('one bad path fails the whole call', async () => {
 });
 
 test('blockedReason', () => {
-  for (const p of ['/home/u/.ssh/id_rsa', '/home/u/.config/x', '/var/log/syslog', '/root/a', '/sys/x', '/mnt/windows/Users/u/AppData/Local/x']) {
+  for (const p of ['/home/u/.ssh/id_rsa', '/home/u/.config/x', '/var/log/syslog', '/root/a', '/sys/x', '/mnt/windows/Users/u/AppData/Local/x', '/private/etc/hosts',
+    'C:\\Users\\u\\.ssh\\id_rsa', 'C:\\Users\\u\\AppData\\Local\\x']) {
     assert.ok(blockedReason(p), p);
   }
   for (const p of ['/home/u/Documents/cv.pdf', '/tmp/a.b/c', '/home/u/etc/x', '/variable/x', '/home/u/a..b']) {
@@ -70,6 +75,7 @@ test('relative, missing, folder and FIFO paths are refused', async () => {
   await assert.rejects(loadFiles(['~/a.txt']), /absolute/);
   await assert.rejects(loadFiles([at('nope')]), /File not found/);
   await assert.rejects(loadFiles([at('plain')]), /Not a regular file/);
+  if (windows) return; // no named pipes made with mkfifo there
   execFileSync('mkfifo', [at('fifo')]);
   await assert.rejects(loadFiles([at('fifo')]), /Not a regular file/);
 });
