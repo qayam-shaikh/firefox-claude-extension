@@ -30,7 +30,9 @@ export async function startOracle({ wsPort, httpPort, bidiPort }) {
   const only = process.env.ONLY && new RegExp(process.env.ONLY);
   const h = await startHarness({
     wsPort, httpPort, fixturesDir, firefoxArgs: [`--remote-debugging-port=${bidiPort}`],
-    prefs: { 'remote.prefs.recommended': false }, // what enable-trusted-input.sh sets
+    // The first is what enable-trusted-input.sh sets. Without the second, where the page ends up
+    // depends on how far a smooth scroll got before the next key.
+    prefs: { 'remote.prefs.recommended': false, 'general.smoothScroll': false },
     env: { FIREFOX_CLAUDE_BIDI_PORT: String(bidiPort) },
   });
   const { tool } = h;
