@@ -191,7 +191,9 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
         name: frame ? (el.getAttribute("title") || el.getAttribute("aria-label") || "").trim() : accessibleName(el, mixed),
       };
       if ("value" in el && el.type !== "password" && el.value !== "") item.value = String(el.value).slice(0, 200);
-      const href = frame ? frameAddress(el) : el.href;
+      let href = frame ? frameAddress(el) : el.href;
+      // An SVG link has an object here, which can't be sent back.
+      if (href && href.baseVal !== undefined) href = new URL(href.baseVal, el.baseURI).href;
       if (href) item.href = href;
       elements.push(item);
     }

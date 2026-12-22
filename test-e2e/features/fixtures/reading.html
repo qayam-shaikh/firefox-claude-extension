@@ -33,6 +33,6 @@ define('x-closed', 'closed',
     host.peek = (id) => r.getElementById(id).type === 'checkbox' ? r.getElementById(id).checked : r.getElementById(id).value;
   });
 define('x-labels', 'open', '<span id=lab>Labelled in the component</span><button aria-labelledby=lab></button><button class="twice">first</button><x-twice></x-twice>');
-define('x-twice', 'open', '<button class="twice">second</button>');
+define('x-twice', 'open', '<button class="twice">second</button><svg width=40 height=20><a href="reading-plain.html" aria-label=Drawn><rect width=40 height=20 /></a></svg>');
 wheel.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
 </script>

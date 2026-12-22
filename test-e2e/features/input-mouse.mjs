@@ -177,7 +177,7 @@ try {
     assert.match(top.note, /Nothing moved/);
     const own = await scroll({ selector: '#own', dy: 100 });
     assert.deepEqual(own.scrolled, { x: 0, y: 0 });
-    assert.match(own.note, /cancelled/);
+    assert.match(own.note, /used the wheel itself/);
   });
 
   await check('scroll: default and element-into-view behave as before', async () => {

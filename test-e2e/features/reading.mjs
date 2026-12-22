@@ -35,7 +35,11 @@ try {
   await check('snapshot: open, closed and nested components, at their place', async () => {
     const names = (await elements()).map((e) => e.name);
     assert.deepEqual(names, ['Before', 'Deep button', 'Light child', 'Shut', 'Name', 'Agree', '', 'Query', 'Menu', 'After',
-      'Labelled in the component', 'first', 'second'], names.join(' | '));
+      'Labelled in the component', 'first', 'second', 'Drawn'], names.join(' | '));
+  });
+
+  await check('snapshot: an SVG link has its address', async () => {
+    assert.equal((await elements()).find((e) => e.name === 'Drawn')?.href, `${BASE}/reading-plain.html`);
   });
 
   await check('snapshot: names from slots and from aria-labelledby inside the component', async () => {
