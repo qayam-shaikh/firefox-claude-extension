@@ -116,9 +116,16 @@ function scaled(img, width, height, fit, left, top) {
   return out;
 }
 
+/** Not PNG.sync.read: it calls zlib in a way that Node 27 no longer allows. */
+const decode = (png) => new Promise((resolve, reject) => {
+  const img = new PNG();
+  img.on('error', reject); // stays: a second error with nobody listening would end the server
+  img.parse(png, (error) => { if (!error) resolve(img); });
+});
+
 /** Decode, scale to fit the first frame if the window or the zoom changed since, and mark. */
-export function pixels(frame, size) {
-  const img = PNG.sync.read(frame.png);
+export async function pixels(frame, size) {
+  const img = await decode(frame.png);
   const { width, height } = size ?? img;
   const fit = Math.min(width / img.width, height / img.height);
   const left = (width - img.width * fit) / 2;
@@ -151,7 +158,7 @@ export async function writeGif(file, frames) {
     let size;
     for (const [i, frame] of frames.entries()) {
       await yieldToLoop();
-      const { rgba, width, height } = pixels(frame, size);
+      const { rgba, width, height } = await pixels(frame, size);
       size ??= { width, height };
       await yieldToLoop();
       const palette = quantize(rgba, 256);

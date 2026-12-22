@@ -43,7 +43,8 @@ test('refuses hidden files, also through symlinks and ".."', async () => {
   for (const p of [
     at('.env'), at('.secret', 'key'), at('innocent.txt'), at('docs', 'key'),
     raw('plain', '..', '.env'),
-    raw('deep', '..', 'key'), // lexically <dir>/key, really <dir>/.secret/key
+    // Really <dir>/.secret/key. Windows goes by the text instead: <dir>/key, which is not there.
+    ...(windows ? [] : [raw('deep', '..', 'key')]),
     at('.hidden-link'),
   ]) await assert.rejects(loadFiles([p]), /Refusing to upload .*hidden/, p);
 });
