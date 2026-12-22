@@ -1,0 +1,38 @@
+<!doctype html><meta charset=utf-8><title>reading</title>
+<style>#wheel{width:100px;height:60px;overflow:auto}</style>
+<body>
+<h1>Components</h1>
+<button id=before>Before</button>
+<x-card id=card><span slot=title>Card <b>title</b></span>Body text of the card. <button id=lightchild>Light child</button></x-card>
+<x-closed id=vault></x-closed>
+<button id=after class=dup>After</button>
+<x-labels></x-labels>
+<div style="display:none"><x-closed></x-closed></div>
+<div id=wheel>wheel<div style="height:400px"></div></div>
+<p id=out></p>
+<script>
+window.log = [];
+const note = (s) => log.push(s);
+const define = (name, mode, html, init) => customElements.define(name, class extends HTMLElement {
+  constructor() { super(); const r = this.attachShadow({ mode }); r.innerHTML = html; if (init) init(r, this); }
+});
+// open root with named and default slot, a hidden part and a nested closed component
+define('x-inner', 'closed', '<div><button id=deep>Deep <slot></slot></button></div>', (r) => r.getElementById('deep').onclick = () => note('deep'));
+define('x-card', 'open',
+  '<style>.up{text-transform:uppercase}</style><h2><slot name=title>no title</slot></h2><div><slot></slot></div><p style="display:none">never shown</p><span style="visibility:hidden">invisible</span>'
+  + '<footer class=up>card <x-inner>button</x-inner></footer><slot name=none><em>fallback text</em></slot>');
+define('x-closed', 'closed',
+  '<style>b{display:block}</style><b>Closed part</b><button id=shut class=dup>Shut</button>'
+  + '<form><label>Name <input id=nm name=nm></label><label><input type=checkbox id=ck> Agree</label>'
+  + '<select id=sel><option value=a>Apple</option><option value=b>Banana</option></select></form>'
+  + '<input id=q aria-label=Query><div id=menu tabindex=0 style="width:80px;height:20px;background:rgb(0,128,0)">Menu</div>',
+  (r, host) => {
+    r.getElementById('shut').onclick = () => note('shut');
+    r.getElementById('menu').onmouseover = () => note('menu over');
+    r.querySelector('form').onsubmit = (e) => { e.preventDefault(); note('sent ' + r.getElementById('nm').value); };
+    host.peek = (id) => r.getElementById(id).type === 'checkbox' ? r.getElementById(id).checked : r.getElementById(id).value;
+  });
+define('x-labels', 'open', '<span id=lab>Labelled in the component</span><button aria-labelledby=lab></button><button class="twice">first</button><x-twice></x-twice>');
+define('x-twice', 'open', '<button class="twice">second</button>');
+wheel.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+</script>

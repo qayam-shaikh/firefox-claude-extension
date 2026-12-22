@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><title>go</title><body><p>Going</p><script>
+// ?n=5 reloads five more times in quick succession; ?later moves on after a while.
+const n = +new URLSearchParams(location.search).get('n');
+if (n) addEventListener('load', () => setTimeout(() => location.replace('?n=' + (n - 1)), 0));
+if (location.search.startsWith('?later')) setTimeout(() => location.href = 'reading-arrived.html', 1500);
+// Keeps the page out of the back/forward cache, as many real pages are.
+if (location.search.endsWith('nocache')) addEventListener('unload', () => {});
+</script>
