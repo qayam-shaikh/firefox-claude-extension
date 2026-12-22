@@ -577,28 +577,20 @@
     if (el.value !== before) changed(el);
   }
 
-  // stepUp() and stepDown() refuse step="any". There Firefox's own keys move by 1, up to the
-  // last whole step before the maximum.
-  function stepBy(el, by) {
-    if (el.step.trim().toLowerCase() !== "any") { if (by > 0) el.stepUp(); else el.stepDown(); return; }
-    const now = Number(el.value);
-    const min = el.min === "" ? -Infinity : Number(el.min);
-    let max = el.max === "" ? Infinity : Number(el.max);
-    if (max !== Infinity) {
-      const steps = max - (el.min === "" ? Number(el.defaultValue) : min);
-      max = sum(max, Math.floor(steps) - steps);
-    }
-    if (by > 0 ? now >= max : now <= min) return;
-    setValue(el, String(Math.min(max, Math.max(min, sum(now, by)))));
+  // The value Firefox's arrow keys give a number field. stepUp() refuses step="any", where the
+  // keys go to whole steps. Worked out on a copy, so that the page's field doesn't flicker.
+  function stepped(el, up) {
+    const copy = document.createElement("input");
+    const step = el.step.trim().toLowerCase() === "any" ? "1" : el.step;
+    Object.assign(copy, { type: "number", min: el.min, max: el.max, step, defaultValue: el.defaultValue, value: el.value });
+    if (up) copy.stepUp(); else copy.stepDown();
+    return copy.value;
   }
 
   function numberStep(el, key) {
     if (locked(el)) return;
-    const before = el.value;
-    stepBy(el, key === "ArrowUp" ? 1 : -1);
-    const after = el.value;
-    if (after === before) return;
-    setValue(el, before);
+    const after = stepped(el, key === "ArrowUp");
+    if (after === el.value) return;
     if (!inputEvent(el, "beforeinput", "insertReplacementText", after)) return;
     setValue(el, after);
     inputEvent(el, "input", "insertReplacementText", after);
