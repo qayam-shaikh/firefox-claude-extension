@@ -109,7 +109,7 @@ test('tool needs a target and sends file contents to the extension', async () =>
 async function contentScript(input) {
   const source = await readFile(new URL('../../extension/features/upload.content.js', import.meta.url), 'utf8');
   let cmds;
-  vm.runInNewContext(source, { window: {}, document: { querySelector: () => input }, __claudeRegister: (c) => { cmds = c; } });
+  vm.runInNewContext(source, { window: { __claudeFind: () => input }, __claudeRegister: (c) => { cmds = c; } });
   return cmds.upload_file;
 }
 const file = (name) => ({ name, type: mimeType(name), data: '' });

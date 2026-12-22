@@ -12,20 +12,7 @@
   // Lets the server notice that the page was replaced between two batches.
   const docId = randomHex();
 
-  function findEl(p) {
-    if (p.ref) {
-      const el = document.querySelector('[data-claude-ref="' + CSS.escape(p.ref) + '"]');
-      if (!el) throw new Error("No element matches ref " + p.ref + " \u2014 take a new snapshot");
-      return el;
-    }
-    if (p.selector) {
-      let el;
-      try { el = document.querySelector(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
-      if (!el) throw new Error("No element matches selector " + p.selector);
-      return el;
-    }
-    return null;
-  }
+  const findEl = window.__claudeFind; // content.js is injected first
 
   function kindOf(el) {
     if (!el) return "none";
@@ -38,8 +25,8 @@
 
   function hits(el, x, y) {
     let hit = document.elementFromPoint(x, y);
-    while (hit && hit.shadowRoot && hit !== el) {
-      const inner = hit.shadowRoot.elementFromPoint(x, y);
+    while (hit && hit.openOrClosedShadowRoot && hit !== el) {
+      const inner = hit.openOrClosedShadowRoot.elementFromPoint(x, y);
       if (!inner || inner === hit) break;
       hit = inner;
     }
@@ -116,7 +103,7 @@
 
   function deepActive() {
     let el = document.activeElement;
-    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    while (el && el.openOrClosedShadowRoot && el.openOrClosedShadowRoot.activeElement) el = el.openOrClosedShadowRoot.activeElement;
     return el === document.body || el === document.documentElement ? null : el;
   }
 

@@ -21,71 +21,192 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     return cs.visibility !== "hidden" && cs.display !== "none" && cs.opacity !== "0";
   }
 
-  function accessibleName(el) {
+  // ---- components (shadow DOM) ----
+  // Every element in page order, a component's shadow content before its own children.
+  // openOrClosedShadowRoot (only content scripts have it) opens closed components too.
+  function* allElements(root = document) {
+    for (const el of root.querySelectorAll("*")) {
+      yield el;
+      if (el.openOrClosedShadowRoot) yield* allElements(el.openOrClosedShadowRoot);
+    }
+  }
+
+  // The first match in the document, else the first inside a component.
+  function query(selector) {
+    const found = document.querySelector(selector); // throws on a bad selector
+    if (found) return found;
+    for (const el of allElements()) {
+      const inner = el.openOrClosedShadowRoot && el.openOrClosedShadowRoot.querySelector(selector);
+      if (inner) return inner;
+    }
+    return null;
+  }
+
+  // Shared with the other content files: the element a ref or selector names, or null without either.
+  function findEl(p) {
+    if (p.ref) {
+      const el = query('[data-claude-ref="' + CSS.escape(p.ref) + '"]');
+      if (!el) throw new Error("No element matches ref " + p.ref + " \u2014 take a new snapshot");
+      return el;
+    }
+    if (p.selector) {
+      let el;
+      try { el = query(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
+      if (!el) throw new Error("No element matches selector " + p.selector);
+      return el;
+    }
+    return null;
+  }
+  window.__claudeFind = findEl;
+
+  // ---- text ----
+  // innerText knows nothing of shadow content. These are the elements where it is therefore
+  // not what is shown: components, their slots, and everything around either.
+  function findMixed(elements) {
+    const mixed = new Set();
+    for (const el of elements) {
+      if (!el.openOrClosedShadowRoot && !(el.localName === "slot" && el.getRootNode() !== document)) continue;
+      for (let n = el; n && !mixed.has(n); n = n.parentElement) mixed.add(n);
+    }
+    return mixed;
+  }
+
+  // el.innerText with what components show. All that has none is left to Firefox, so a
+  // page without components gives exactly its innerText.
+  function textOf(el, mixed) {
+    if (!mixed.has(el)) return el.innerText || "";
+    const parts = [];
+    addText(el, getComputedStyle(el), mixed, parts);
+    return joinText(parts);
+  }
+
+  const NO_TEXT = /^(script|style|template|noscript|iframe|object|embed|img|canvas|video|audio|input|textarea)$/;
+
+  // parts: strings from text nodes ({s}; keep: spaces as they are) and line breaks wanted (numbers).
+  function addText(el, style, mixed, parts) {
+    const display = style.display;
+    if (display === "none" || NO_TEXT.test(el.localName)) return;
+    if (el.localName === "br") { parts.push({ s: "\n", keep: true }); return; }
+    const breaks = el.localName === "p" ? 2 : /^(inline|contents|ruby|table-cell|table-row|table-column)/.test(display) ? 0 : 1;
+    parts.push(breaks);
+    const slotted = el.localName === "slot" && el.getRootNode() !== document;
+    if (el.localName === "select" || (breaks && !mixed.has(el) && !slotted)) {
+      parts.push({ s: el.innerText, keep: true });
+    } else if (style.contentVisibility !== "hidden") {
+      let nodes = (el.openOrClosedShadowRoot || el).childNodes;
+      if (slotted) nodes = el.assignedNodes({ flatten: true }); // or the fallback content
+      else if (el.localName === "details" && !el.open) nodes = [...el.children].filter((n) => n.localName === "summary");
+      for (const node of nodes) {
+        if (node.nodeType === Node.ELEMENT_NODE) addText(node, getComputedStyle(node), mixed, parts);
+        else if (node.nodeType === Node.TEXT_NODE && style.visibility === "visible") parts.push(textPart(node.data, style));
+      }
+    }
+    parts.push(breaks);
+    if (display === "table-cell" && el.nextElementSibling) parts.push({ s: "\t", keep: true });
+    if (display === "table-row" && el.nextElementSibling) parts.push({ s: "\n", keep: true });
+  }
+
+  function textPart(data, style) {
+    const keep = /pre|break-spaces/.test(style.whiteSpace);
+    let s = keep ? data : data.replace(/[ \t\r\n\f]+/g, " ");
+    if (style.textTransform === "uppercase") s = s.toUpperCase();
+    else if (style.textTransform === "lowercase") s = s.toLowerCase();
+    else if (style.textTransform === "capitalize") s = s.replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
+    return { s, keep };
+  }
+
+  // As innerText does: runs of line breaks become the largest, none at the ends, and no
+  // collapsible space next to a break or another space.
+  function joinText(parts) {
+    let text = "", breaks = 0, loose = false; // loose: text ends in a collapsible space
+    for (const part of parts) {
+      if (typeof part === "number") { breaks = Math.max(breaks, part); continue; }
+      let { s, keep } = part;
+      if (!keep && (breaks || !text || /[ \t\n]$/.test(text))) s = s.replace(/^ /, "");
+      if (!s) continue;
+      if (loose && (breaks || /^[\t\n]/.test(s))) text = text.slice(0, -1);
+      if (breaks && text) text += "\n".repeat(breaks);
+      text += s;
+      breaks = 0;
+      loose = !keep && s.endsWith(" ");
+    }
+    return loose ? text.slice(0, -1) : text;
+  }
+
+  const pageText = (elements) => (document.body ? textOf(document.body, findMixed(elements)) : "");
+
+  function accessibleName(el, mixed) {
     const aria = el.getAttribute("aria-label");
     if (aria) return aria.trim();
     const lb = el.getAttribute("aria-labelledby");
     if (lb) {
-      const t = lb.split(/\s+/).map((id) => { const n = document.getElementById(id); return n ? n.innerText : ""; }).join(" ").trim();
+      const root = el.getRootNode(); // ids are per component
+      const t = lb.split(/\s+/).map((id) => { const n = root.getElementById(id); return n ? textOf(n, mixed) : ""; }).join(" ").trim();
       if (t) return t;
     }
     if (el.labels && el.labels.length) {
-      const t = Array.from(el.labels).map((l) => l.innerText).join(" ").trim();
+      const t = Array.from(el.labels).map((l) => textOf(l, mixed)).join(" ").trim();
       if (t) return t;
     }
     const tag = el.tagName.toLowerCase();
     if (tag !== "select" && tag !== "textarea" && !(tag === "input" && !/^(button|submit|reset)$/.test(el.type))) {
-      const t = (el.innerText || "").trim().replace(/\s+/g, " ");
+      const t = textOf(el, mixed).trim().replace(/\s+/g, " ");
       if (t) return t.slice(0, 120);
     }
     if (tag === "input" && /^(button|submit|reset)$/.test(el.type) && el.value) return el.value;
     return (el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("alt") || el.getAttribute("name") || "").trim();
   }
 
-  const SELECTOR = "a[href], button, input, select, textarea, summary, [role], [onclick], [contenteditable]:not([contenteditable=false]), [tabindex]:not([tabindex='-1'])";
+  // ---- frames ----
+  // Their content is out of reach, so say that they are there. Not for trackers and the like.
+  const isFrame = (el) => el.localName === "iframe" || el.localName === "frame";
+  function frameShown(el, width, height) {
+    const r = el.getBoundingClientRect();
+    return r.width >= width && r.height >= height && r.right + window.scrollX > 0 && r.bottom + window.scrollY > 0
+      && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  }
+  const frameAddress = (el) => (/^(https?|file):/i.test(el.src) ? el.src : "");
+
+  const SELECTOR = "a[href], button, input, select, textarea, summary, [role], [onclick], [contenteditable]:not([contenteditable=false]), [tabindex]:not([tabindex='-1']), iframe, frame";
 
   function snapshot(p) {
     const max = p.maxItems || 300;
     const elements = [];
-    for (const el of document.querySelectorAll(SELECTOR)) {
-      if (elements.length >= max) break;
+    const all = [...allElements()];
+    const mixed = findMixed(all);
+    let total = 0;
+    for (const el of all) {
+      if (!el.matches(SELECTOR)) continue;
       if (el.tagName === "INPUT" && el.type === "hidden") continue;
-      if (!isVisible(el)) continue;
+      const frame = isFrame(el);
+      if (frame ? !frameShown(el, 30, 16) : !isVisible(el)) continue;
+      total++;
+      if (elements.length >= max) continue;
       let ref = el.getAttribute("data-claude-ref");
       if (!ref) { ref = "e" + (++refCounter); el.setAttribute("data-claude-ref", ref); }
       const item = {
         ref,
-        role: el.getAttribute("role") || (el.tagName === "A" ? "link" : el.tagName.toLowerCase()),
+        role: frame ? "iframe" : el.getAttribute("role") || (el.tagName === "A" ? "link" : el.tagName.toLowerCase()),
         tag: el.tagName.toLowerCase(),
-        name: accessibleName(el),
+        name: frame ? (el.getAttribute("title") || el.getAttribute("aria-label") || "").trim() : accessibleName(el, mixed),
       };
       if ("value" in el && el.type !== "password" && el.value !== "") item.value = String(el.value).slice(0, 200);
-      if (el.href) item.href = el.href;
+      const href = frame ? frameAddress(el) : el.href;
+      if (href) item.href = href;
       elements.push(item);
     }
-    return { url: location.href, title: document.title, elements };
-  }
-
-  function findEl(p) {
-    if (p.ref) {
-      const el = document.querySelector('[data-claude-ref="' + CSS.escape(p.ref) + '"]');
-      if (!el) throw new Error("No element matches ref " + p.ref + " \u2014 take a new snapshot");
-      return el;
+    const data = { url: location.href, title: document.title, elements };
+    if (total > elements.length) {
+      Object.assign(data, { truncated: true, total, note: "Only the first " + elements.length + " of " + total + " elements are listed. Pass maxItems to see more." });
     }
-    if (p.selector) {
-      let el;
-      try { el = document.querySelector(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
-      if (!el) throw new Error("No element matches selector " + p.selector);
-      return el;
-    }
-    return null;
+    return data;
   }
 
   // ---- mouse ----
   function deepFromPoint(x, y) {
     let el = document.elementFromPoint(x, y);
-    while (el && el.shadowRoot) {
-      const inner = el.shadowRoot.elementFromPoint(x, y);
+    while (el && el.openOrClosedShadowRoot) {
+      const inner = el.openOrClosedShadowRoot.elementFromPoint(x, y);
       if (!inner || inner === el) break;
       el = inner;
     }
@@ -148,7 +269,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
 
   function deepActive() {
     let el = document.activeElement;
-    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    while (el && el.openOrClosedShadowRoot && el.openOrClosedShadowRoot.activeElement) el = el.openOrClosedShadowRoot.activeElement;
     return el;
   }
 
@@ -755,7 +876,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const data = { scrolled: moved };
     if (!moved.x && !moved.y) {
       data.note = allowed ? "Nothing moved: there is nothing to scroll further in that direction here."
-        : "Nothing moved: the page handled the wheel event itself and cancelled scrolling.";
+        : "Nothing moved: the page used the wheel itself, so a map or viewer may have zoomed or moved. Take a screenshot to see.";
     }
     return data;
   }
@@ -774,13 +895,28 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
   // One look: background.js asks again and again, so a page change doesn't end the wait.
   function wait_for(p) {
     if (!p.selector && !p.text) throw new Error("wait_for needs a selector or text.");
-    if (!p.selector) return { found: !!document.body && document.body.innerText.includes(p.text) };
-    try { return { found: !!document.querySelector(p.selector) }; } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
+    if (!p.selector) return { found: pageText(allElements()).includes(p.text) };
+    try { return { found: !!query(p.selector) }; } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
   }
 
   function get_text(p) {
     const max = p.maxChars || 50000;
-    return { url: location.href, title: document.title, text: (document.body ? document.body.innerText : "").slice(0, max) };
+    const all = [...allElements()];
+    const text = pageText(all);
+    const data = { url: location.href, title: document.title, text: text.slice(0, max) };
+    const notes = [];
+    if (text.length > max) {
+      Object.assign(data, { truncated: true, total: text.length });
+      notes.push("Only the first " + max + " of " + text.length + " characters are shown. Pass maxChars to see more.");
+    }
+    const frames = all.filter((el) => isFrame(el) && frameShown(el, 200, 100));
+    if (frames.length) {
+      const addresses = [...new Set(frames.map(frameAddress).filter(Boolean))].slice(0, 3);
+      notes.push("Text inside frames is not included (" + frames.length + " on this page)."
+        + (addresses.length ? " An address can be opened with firefox_new_tab: " + addresses.join(" , ") : ""));
+    }
+    if (notes.length) data.note = notes.join(" ");
+    return data;
   }
 
   // Runs code in the page's own JS context. A strict page CSP blocks that.
@@ -858,8 +994,8 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     const data = Object.assign({ seen: true }, lastPointer);
     const target = findEl(p);
     if (target) {
-      const hit = document.elementFromPoint(lastPointer.clientX, lastPointer.clientY);
-      data.onTarget = !!hit && (hit === target || target.contains(hit));
+      const hit = deepFromPoint(lastPointer.clientX, lastPointer.clientY);
+      data.onTarget = !!hit && holds(target, hit);
     }
     return data;
   }
@@ -888,8 +1024,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
   }
 
   function focus_state() {
-    let el = document.activeElement;
-    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    const el = deepActive();
     const editable = !!el && (el.isContentEditable
       || (el.tagName === "TEXTAREA" && !el.readOnly && !el.disabled)
       || (el.tagName === "INPUT" && !el.readOnly && !el.disabled

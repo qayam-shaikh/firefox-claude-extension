@@ -82,7 +82,7 @@
   // ---- page helpers ----
   function deepActive() {
     let el = document.activeElement;
-    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    while (el && el.openOrClosedShadowRoot && el.openOrClosedShadowRoot.activeElement) el = el.openOrClosedShadowRoot.activeElement;
     return el || document.body || document.documentElement;
   }
   const isPage = (el) => !el || el === document.body || el === document.documentElement;
@@ -97,8 +97,8 @@
 
   // Like document.querySelectorAll, but also inside components.
   function deepAll(selector, root = document) {
-    const inner = [...root.querySelectorAll("*")].filter((el) => el.shadowRoot);
-    return [...root.querySelectorAll(selector), ...inner.flatMap((el) => deepAll(selector, el.shadowRoot))];
+    const inner = [...root.querySelectorAll("*")].filter((el) => el.openOrClosedShadowRoot);
+    return [...root.querySelectorAll(selector), ...inner.flatMap((el) => deepAll(selector, el.openOrClosedShadowRoot))];
   }
 
   // The open modal dialog that the focus is in, else the last one.
@@ -410,10 +410,10 @@
     const walk = (el) => {
       if (el.hasAttribute("inert")) return;
       const index = el.hasAttribute("tabindex") ? el.tabIndex : 0;
-      const scope = el.shadowRoot ? el.shadowRoot.children : tag(el) === "SLOT" && el.assignedElements().length ? el.assignedElements() : null;
+      const scope = el.openOrClosedShadowRoot ? el.openOrClosedShadowRoot.children : tag(el) === "SLOT" && el.assignedElements().length ? el.assignedElements() : null;
       const stop = tabStop(el) && index >= 0 && shown(el);
       if (scope) {
-        if (index >= 0) items.push({ index, list: [...(stop && !el.shadowRoot?.delegatesFocus ? [el] : []), ...tabOrder(scope)] });
+        if (index >= 0) items.push({ index, list: [...(stop && !el.openOrClosedShadowRoot?.delegatesFocus ? [el] : []), ...tabOrder(scope)] });
         return;
       }
       if (stop) items.push({ index, list: [el] });

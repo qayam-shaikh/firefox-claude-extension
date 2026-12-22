@@ -4,20 +4,7 @@
   if (window.__claudeHoverDragInjected) return;
   window.__claudeHoverDragInjected = true;
 
-  function findEl(p) {
-    if (p.ref) {
-      const el = document.querySelector('[data-claude-ref="' + CSS.escape(p.ref) + '"]');
-      if (!el) throw new Error("No element matches ref " + p.ref + " \u2014 take a new snapshot");
-      return el;
-    }
-    if (p.selector) {
-      let el;
-      try { el = document.querySelector(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
-      if (!el) throw new Error("No element matches selector " + p.selector);
-      return el;
-    }
-    return null;
-  }
+  const findEl = window.__claudeFind; // content.js is injected first
 
   // { el, x, y } for a ref/selector (its centre) or a viewport point.
   function resolve(spec, what) {

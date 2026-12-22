@@ -80,16 +80,8 @@
   // ---- DOM ----
 
   function find(p) {
-    let el = null;
-    if (p.ref) {
-      el = document.querySelector('[data-claude-ref="' + CSS.escape(p.ref) + '"]');
-      if (!el) throw new Error("No element matches ref " + p.ref + " \u2014 take a new snapshot");
-    } else if (p.selector) {
-      try { el = document.querySelector(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
-      if (!el) throw new Error("No element matches selector " + p.selector);
-    } else {
-      throw new Error("Pass a ref (from firefox_snapshot) or a selector.");
-    }
+    const el = window.__claudeFind(p);
+    if (!el) throw new Error("Pass a ref (from firefox_snapshot) or a selector.");
     return el.tagName === "LABEL" && el.control ? el.control : el;
   }
 

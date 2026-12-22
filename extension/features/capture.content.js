@@ -3,21 +3,7 @@
   if (window.__claudeCaptureInjected) return;
   window.__claudeCaptureInjected = true;
 
-  // Same lookup and error texts as content.js.
-  function findEl(p) {
-    if (p.ref) {
-      const el = document.querySelector('[data-claude-ref="' + CSS.escape(p.ref) + '"]');
-      if (!el) throw new Error("No element matches ref " + p.ref + " \u2014 take a new snapshot");
-      return el;
-    }
-    if (p.selector) {
-      let el;
-      try { el = document.querySelector(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
-      if (!el) throw new Error("No element matches selector " + p.selector);
-      return el;
-    }
-    return null;
-  }
+  const findEl = window.__claudeFind; // content.js is injected first
 
   function capture_info(p) {
     const el = findEl(p);

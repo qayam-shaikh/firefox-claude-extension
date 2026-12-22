@@ -10,7 +10,7 @@ export default function register({ tool, z }) {
   tool('go_back', 'Go back in tab history.', { tabId });
   tool('go_forward', 'Go forward in tab history.', { tabId });
   tool('reload', 'Reload a tab.', { tabId });
-  tool('get_text', 'Get the visible text (document.body.innerText) of a page.', { tabId, maxChars: z.number().int().positive().optional().describe('Default 50000.') });
-  tool('snapshot', 'List interactive elements on the page with refs (eN), role, name, value, href. Call this BEFORE firefox_click, firefox_type, firefox_select_option or firefox_scroll with a ref; refs go stale after page changes, so re-snapshot.', { tabId, maxItems: z.number().int().positive().optional().describe('Default 300.') });
+  tool('get_text', 'Get the visible text of a page, including text inside web components (shadow DOM). Text inside frames is not included. A note says when something was left out.', { tabId, maxChars: z.number().int().positive().optional().describe('Default 50000.') });
+  tool('snapshot', 'List interactive elements on the page with refs (eN), role, name, value, href, including those inside web components (shadow DOM). Frames are listed (role iframe) but their content is not. truncated/total say when maxItems cut the list. Call this BEFORE firefox_click, firefox_type, firefox_select_option or firefox_scroll with a ref; refs go stale after page changes, so re-snapshot.', { tabId, maxItems: z.number().int().positive().optional().describe('Default 300.') });
   tool('eval_js', 'Run JavaScript in the page context; result is JSON-serialised.', { tabId, code: z.string() });
 }

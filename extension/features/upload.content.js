@@ -5,18 +5,9 @@
   window.__claudeUploadInjected = true;
 
   function findTarget(p) {
-    if (p.ref) {
-      const el = document.querySelector('[data-claude-ref="' + CSS.escape(p.ref) + '"]');
-      if (!el) throw new Error("No element matches ref " + p.ref + " \u2014 take a new snapshot");
-      return el;
-    }
-    if (p.selector) {
-      let el;
-      try { el = document.querySelector(p.selector); } catch (e) { throw new Error("Invalid CSS selector: " + p.selector); }
-      if (!el) throw new Error("No element matches selector " + p.selector);
-      return el;
-    }
-    throw new Error("upload_file needs a ref or selector: the file input, its button or label, or a drop zone.");
+    const el = window.__claudeFind(p);
+    if (!el) throw new Error("upload_file needs a ref or selector: the file input, its button or label, or a drop zone.");
+    return el;
   }
 
   const isFileInput = (el) => !!el && el.tagName === "INPUT" && el.type === "file";

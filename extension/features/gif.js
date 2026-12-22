@@ -5,12 +5,8 @@
   // Runs as a content script. Returns the centre of the click target in viewport pixels.
   // It scrolls exactly like the click that follows, so the position is still right afterwards.
   function locateScript(spec) {
-    let el = null;
-    try {
-      el = spec.ref ? document.querySelector('[data-claude-ref="' + CSS.escape(spec.ref) + '"]')
-        : document.querySelector(spec.selector);
-    } catch (e) { return null; }
-    if (!el) return null;
+    let el;
+    try { el = window.__claudeFind(spec); } catch (e) { return null; }
     let r = el.getBoundingClientRect();
     const outside = r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight;
     if (!spec.onlyIfOutside || outside) {
@@ -39,6 +35,7 @@
     async gif_locate({ tabId, ref, selector, onlyIfOutside }) {
       if (!ref && !selector) return {};
       const spec = JSON.stringify({ ref, selector, onlyIfOutside: !!onlyIfOutside });
+      await browser.tabs.executeScript(tabId, { file: "/content.js", runAt: "document_start" }); // for __claudeFind
       const point = await run(tabId, "(" + locateScript + ")(" + spec + ")");
       return point || {};
     },
