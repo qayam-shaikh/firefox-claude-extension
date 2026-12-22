@@ -202,6 +202,11 @@ try {
   const released = (log) => log.slice(log.findIndex((e) => e.startsWith('mouseup ')) + 1).filter((e) => e !== 'click body');
   await compare('drag, then click elsewhere', null, [['drag', { from: { selector: '#a' }, to: { selector: '#b' } }], C('#a')], released, P);
 
+  // The two drags take different steps, so only what both must pass is compared.
+  const crossings = (log) => log.filter((e) => /^(pointer|mouse)(down|up|enter)/.test(e) && !/ (html|body) /.test(e)).map((e) => e.split(' ').slice(0, 2).join(' '));
+  await compare('drag from something that cancels pointerdown, then hover', 'a.addEventListener("pointerdown", (e) => e.preventDefault())',
+    [['drag', { from: { selector: '#a' }, to: { selector: '#b' } }], H('#a')], crossings, P);
+
   await check('the element under the pointer removed in between: its parents still hear it leave', async () => {
     await open(null, P);
     await tool('hover', { tabId, selector: '#a', mode: 'dom' });

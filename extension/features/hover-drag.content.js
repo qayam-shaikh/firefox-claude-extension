@@ -260,7 +260,7 @@
 
       const rest = eventAt(from, from, { buttons: 0 });
       __claudePointer(start, rest, POINTER);
-      // A cancelled pointerdown silences the mouse events for as long as the button is down.
+      // A cancelled pointerdown silences mousemove and mouseup for as long as the button is down.
       const mouse = pointer(start, "pointerdown", eventAt(from, from));
       let source = !mouse || fire(start, "mousedown", eventAt(from, from)) ? dragSource(start) : null;
 

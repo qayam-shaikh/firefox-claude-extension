@@ -119,14 +119,14 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
   let under = [];
 
   // The pointer goes to `next`, with Firefox's events in Firefox's order. `init` is what they
-  // all carry. `mouse` is false while a cancelled pointerdown silences the mouse events;
-  // `moves` is false when only what is under the resting pointer changed.
+  // all carry. `mouse` is false while a cancelled pointerdown silences mousemove (but not the
+  // others); `moves` is false when only what is under the resting pointer changed.
   function pointerTo(next, init, pointerId, mouse = true, moves = true) {
     const was = under.filter((n) => n.isConnected), now = chain(next);
     const prev = was[0] || null;
     under = now;
     const pointer = { pointerId, pointerType: "mouse", isPrimary: true, pressure: init.buttons ? 0.5 : 0, button: -1 };
-    for (const kind of mouse ? ["pointer", "mouse"] : ["pointer"]) {
+    for (const kind of ["pointer", "mouse"]) {
       const send = (el, type, relatedTarget) => {
         const bubbles = !/enter|leave/.test(type);
         // A real enter or leave stays inside its shadow root, hence composed.
@@ -141,7 +141,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
         send(next, "over", prev);
         for (const el of [...now].reverse()) if (!was.includes(el)) send(el, "enter", prev);
       }
-      if (moves) send(next, "move");
+      if (moves && (mouse || kind === "pointer")) send(next, "move");
     }
   }
   window.__claudePointer = pointerTo;
