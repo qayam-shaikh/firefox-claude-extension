@@ -4,7 +4,7 @@
 // also presses them with trusted WebDriver BiDi mouse events, to prove a real click works.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +38,13 @@ const control = http.createServer((req, res) => {
     req.on('data', (d) => { body += d; });
     req.on('end', () => { const m = JSON.parse(body); results.get(m.id)?.(m); res.end('{}'); });
   } else if (url.pathname === '/redirect') {
-    res.writeHead(302, { Location: url.searchParams.get('to') }).end();
+    // With ?ms= the answer is that late.
+    setTimeout(() => res.writeHead(302, { Location: url.searchParams.get('to') }).end(), Number(url.searchParams.get('ms')));
+  } else if (url.pathname === '/script') {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(`<!doctype html><title>Moving</title><script>location.replace(${JSON.stringify(url.searchParams.get('to'))})</script>`);
+  } else if (url.pathname === '/download') {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="permissions-download.bin"' }).end('x');
   } else {
     res.setHeader('Content-Type', 'text/html');
     res.end(PAGE);
@@ -51,6 +57,8 @@ const A = `http://127.0.0.1:${HTTP_PORT}`;
 const B = `http://localhost:${HTTP_PORT}`;
 const C = `http://127.0.0.1:${CTRL}`;
 const D = `http://localhost:${CTRL}`;
+// Every *.localhost name is this computer and a site of its own.
+const named = (name) => `http://${name}.localhost:${CTRL}`;
 const host = (site) => new URL(site).host;
 const pageOf = (site) => (site === A || site === B ? `${site}/permissions.html` : `${site}/`);
 
@@ -106,7 +114,14 @@ const DRIVER = `"use strict";
       return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
     },
     async dom() { return document.body.innerText + " | " + [...document.querySelectorAll("[role=switch]")].map((b) => b.dataset.key + "=" + b.getAttribute("aria-checked")).join(" "); },
-    async openPopup() { await browser.tabs.create({ url: browser.runtime.getURL("popup.html"), active: false }); return true; },
+    async openPopup() { return (await browser.tabs.create({ url: browser.runtime.getURL("popup.html"), active: false })).id; },
+    // What the user does in their own browser: no question is asked about it.
+    async go({ tabId, url }) { await browser.tabs.update(tabId, { url }); return true; },
+    async remove({ tabId }) { await browser.tabs.remove(tabId); return true; },
+    async questions() {
+      const tabs = await browser.tabs.query({});
+      return tabs.filter((t) => t.url.startsWith(browser.runtime.getURL("approve.html"))).length;
+    },
     async activate({ tabId }) { await browser.tabs.update(tabId, { active: true }); return true; },
     async contentGrant({ tabId, message }) {
       const code = "browser.runtime.sendMessage(" + JSON.stringify(message) + ").then((r) => 'accepted ' + JSON.stringify(r), (e) => 'refused: ' + e.message)";
@@ -184,6 +199,10 @@ async function check(name, fn) {
 
 let harness;
 let bidi = null;
+// Downloads from the test Firefox go here, not into the user's Downloads folder.
+const downloads = await mkdtemp(path.join(os.tmpdir(), 'firefox-claude-permissions-'));
+await writeFile(path.join(downloads, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
+process.env.XDG_CONFIG_HOME = downloads;
 try {
   await mkdir(SHOTS, { recursive: true });
   harness = await startHarness({
@@ -205,7 +224,7 @@ try {
     }
   }
   // (the driver sends the decision 200ms after replying)
-  const answer = async (decision) => { await drive('approve', 'answer', { decision }); await sleep(800); };
+  const answer = async (decision) => { await drive('approve', 'answer', { decision }); await sleep(500); };
   const refusedElsewhere = () => fails('list_tabs', {}, /Nothing else runs until they do/);
   const shot = async (role, file) => writeFile(path.join(SHOTS, file), Buffer.from((await drive(role, 'shot')).split(',')[1], 'base64'));
 
@@ -346,10 +365,162 @@ try {
     assert.equal((await J('navigate', { tabId: tab, url })).title, 'Permissions fixture');
   });
 
+  /** Wait until the tab shows url, fully loaded. */
+  async function at(tabId, url) {
+    const end = Date.now() + 15000;
+    for (;;) {
+      const t = (await J('list_tabs', {})).find((x) => x.tabId === tabId);
+      if (t?.url === url && t.status !== 'loading') return;
+      assert.ok(Date.now() < end, `tab is on ${t?.url}, not ${url}`);
+      await sleep(100);
+    }
+  }
+  const userGoes = async (tabId, url) => { await drive('bg', 'go', { tabId, url }); await sleep(300); await at(tabId, url); };
+  /** Reading the tab must bring up the question for site again. */
+  async function asksAgain(tabId, site) {
+    const { call } = await ask(site, 'get_text', { tabId });
+    await answer('deny');
+    await assert.rejects(call, /didn't allow/);
+  }
+  async function onceInNewTab(site, pathname) {
+    const { call } = await ask(site, 'new_tab', { url: site + pathname });
+    await answer('once');
+    return (await call).tabId;
+  }
+
+  for (const [name, route] of [['an HTTP redirect', 'redirect'], ['a script right after loading', 'script']]) {
+    await check(`new tab: allow once ends when ${name} leaves the site`, async () => {
+      const from = named(`${route}-from`);
+      const to = `${named(`${route}-to`)}/`;
+      const id = await onceInNewTab(from, `/${route}?to=${encodeURIComponent(to)}`);
+      await at(id, to);
+      await userGoes(id, `${from}/`);
+      await asksAgain(id, from);
+      await J('close_tab', { tabId: id });
+    });
+  }
+
+  await check('allow once survives a slow first page that redirects within the site', async () => {
+    const site = named('slow');
+    const landed = `http://www.slow.localhost:${CTRL}/other`;
+    const id = await onceInNewTab(site, `/redirect?ms=1500&to=${encodeURIComponent(landed)}`);
+    await at(id, landed);
+    assert.match((await J('get_text', { tabId: id })).text, /Private content/);
+    await J('close_tab', { tabId: id });
+  });
+
+  await check('allow once survives a page that answers with a download', async () => {
+    const site = named('download');
+    const id = await onceInNewTab(site, '/download');
+    for (const end = Date.now() + 10000; !(await readdir(downloads)).includes('permissions-download.bin');) {
+      assert.ok(Date.now() < end, 'nothing was downloaded');
+      await sleep(100);
+    }
+    await userGoes(id, `${site}/`);
+    assert.match((await J('get_text', { tabId: id })).text, /Private content/);
+    await J('close_tab', { tabId: id });
+  });
+
+  await check('two calls for one new site: one question; a second site is refused; once is one tab', async () => {
+    const site = named('twice');
+    const calls = [J('new_tab', { url: `${site}/` }), J('new_tab', { url: `${site}/` })];
+    calls.forEach((c) => c.catch(() => {}));
+    while ((await drive('approve', 'state').catch(() => null))?.host !== host(site)) await sleep(100);
+    await sleep(500);
+    assert.equal(await drive('bg', 'questions'), 1);
+    await fails('new_tab', { url: `${named('second')}/` }, /Nothing else runs/);
+    assert.equal(await drive('bg', 'questions'), 1);
+    await answer('once');
+    const ids = (await Promise.all(calls)).map((r) => r.tabId);
+    for (const id of ids) await at(id, `${site}/`);
+    // Both tabs load the page, but only one of them may be read.
+    const status = [];
+    for (const id of ids) {
+      await J('activate_tab', { tabId: id });
+      status.push((await J('site_permissions', {})).status);
+    }
+    assert.deepEqual(status.sort(), ['allowed_once', 'not_allowed_yet']);
+    for (const id of ids) await J('close_tab', { tabId: id });
+  });
+
+  await check('the tab is closed while the question is open', async () => {
+    const site = named('closed');
+    const id = (await J('new_tab', {})).tabId;
+    await userGoes(id, `${site}/`);
+    const { call } = await ask(site, 'get_text', { tabId: id });
+    await drive('bg', 'remove', { tabId: id });
+    await refusedElsewhere();
+    await answer('once');
+    await assert.rejects(call, /No tab with id/);
+    assert.equal(await drive('bg', 'questions'), 0);
+    await J('list_tabs', {});
+  });
+
+  await check('the tab leaves while the question is open: no grant for later', async () => {
+    const site = named('left');
+    const id = (await J('new_tab', {})).tabId;
+    await userGoes(id, `${site}/`);
+    const { call } = await ask(site, 'get_text', { tabId: id });
+    await drive('bg', 'go', { tabId: id, url: pageOf(B) });
+    await sleep(800);
+    await answer('once');
+    await call.catch(() => {});
+    await userGoes(id, `${site}/`);
+    await asksAgain(id, site);
+    await J('close_tab', { tabId: id });
+  });
+
+  await check('Back to a site whose allow once ended asks again', async () => {
+    const [first, then] = [named('back'), named('forward')];
+    const id = await onceInNewTab(first, '/');
+    await at(id, `${first}/`);
+    const next = await ask(then, 'navigate', { tabId: id, url: `${then}/` });
+    await answer('once');
+    await next.call;
+    assert.match((await J('go_back', { tabId: id })).note, /hasn't allowed/);
+    await asksAgain(id, first);
+    await J('close_tab', { tabId: id });
+  });
+
+  await check('capitals, user:password@ and the port name one site; a trailing dot another', async () => {
+    const site = named('name');
+    const id = (await J('new_tab', {})).tabId;
+    const { call } = await ask(site, 'navigate', { tabId: id, url: `HTTP://NAME.LocalHost:${CTRL}/` });
+    await answer('once');
+    await call;
+    await J('navigate', { tabId: id, url: `http://user:secret@name.localhost:${CTRL}/a` });
+    assert.match((await J('get_text', { tabId: id })).text, /Private content/);
+    const dotted = `http://name.localhost.:${CTRL}`;
+    const other = await ask(dotted, 'navigate', { tabId: id, url: `${dotted}/` });
+    await answer('deny');
+    await assert.rejects(other.call, /didn't allow/);
+    // What stands before the @ is not the site.
+    const evil = named('behind');
+    const tricked = await ask(evil, 'navigate', { tabId: id, url: `http://name.localhost@behind.localhost:${CTRL}/` });
+    await answer('deny');
+    await assert.rejects(tricked.call, /didn't allow/);
+    await J('close_tab', { tabId: id });
+  });
+
+  await check('Stop Claude now while a question is open', async () => {
+    const site = named('stop');
+    const popupTab = await drive('bg', 'openPopup');
+    const { call } = await ask(site, 'new_tab', { url: `${site}/` });
+    await drive('popup', 'message', { message: { type: 'perm_stop', value: true } });
+    await assert.rejects(call, /Stop Claude now|disconnected|not connected/);
+    assert.equal(await drive('bg', 'questions'), 0);
+    await drive('popup', 'message', { message: { type: 'perm_stop', value: false } });
+    await sleep(2500);
+    const again = await ask(site, 'new_tab', { url: `${site}/` });
+    await answer('deny');
+    await assert.rejects(again.call, /didn't allow/);
+    await J('close_tab', { tabId: popupTab });
+  });
+
   await check('popup: fake clicks change nothing; remove, stop and resume work', async () => {
     await drive('bg', 'openPopup');
     assert.equal(await drive('popup', 'fake', { selector: '[role=switch]' }), 4);
-    await sleep(1500);
+    await sleep(700);
     const dom = await drive('popup', 'dom');
     assert.match(dom, /askBeforeNewSites=true/);
     assert.match(dom, /realInput=true/);
@@ -358,13 +529,13 @@ try {
     assert.ok(dom.includes(host(B)), dom);
     // Taking access away works any way it is pressed; giving it back does not.
     assert.equal(await drive('popup', 'fake', { selector: 'li button' }), 1);
-    await sleep(1500);
+    await sleep(700);
     assert.ok(!(await drive('popup', 'dom')).includes(host(B)), 'site not removed');
     await drive('popup', 'fake', { selector: '#stop' });
-    await sleep(3000); // background.js would have reconnected by now
+    await sleep(2500); // background.js would have reconnected by now
     await fails('list_tabs', {}, /not connected/);
     await drive('popup', 'fake', { selector: '#resume' });
-    await sleep(3000);
+    await sleep(2500);
     await fails('list_tabs', {}, /not connected/);
     await drive('popup', 'message', { message: { type: 'perm_stop', value: false } });
     await sleep(2000);
@@ -396,6 +567,7 @@ try {
   await harness?.cleanup();
   control.closeAllConnections();
   control.close();
+  await rm(downloads, { recursive: true, force: true });
 }
 for (const s of skipped) console.log('SKIPPED', s);
 console.log(failed ? `${failed} FAILED` : `all permission checks passed; screenshots in ${SHOTS}`);

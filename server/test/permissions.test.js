@@ -40,8 +40,8 @@ async function load({ storage = {}, tabs = [], config = {}, earlierHooks = [] } 
   };
   const methods = {
     list_tabs: async () => [], get_text: async (p) => ({ text: 'secret of tab ' + p.tabId }),
-    navigate: async (p) => { env.setUrl(p.tabId, env.redirect || p.url); return { url: env.redirect || p.url, title: 'T' }; },
-    new_tab: async (p) => { tabMap.set(50, { id: 50, url: p.url, status: 'complete' }); return { tabId: 50 }; },
+    navigate: async (p) => { if (env.slow) return env.slow(p); env.setUrl(p.tabId, env.redirect || p.url); return { url: env.redirect || p.url, title: 'T' }; },
+    new_tab: async (p) => { tabMap.set(50, { id: 50, url: p.url, status: 'complete', ...env.opening }); return { tabId: 50 }; },
   };
   const context = {
     browser, URL, crypto, console, methods, CONFIG: { askBeforeNewSites: true, claudeTabGroup: true, onlyClaudeGroup: false, ...config },
@@ -59,7 +59,10 @@ async function load({ storage = {}, tabs = [], config = {}, earlierHooks = [] } 
   assert.equal(context.siteGateReady, false, 'calls allowed before every method is wrapped');
   env.loadedEvent();
   assert.equal(context.siteGateReady, true);
-  env.setUrl = (id, url) => { tabMap.get(id).url = url; onUpdated.emit(id, { url }); };
+  const update = (id, changes, info) => { Object.assign(tabMap.get(id), changes); onUpdated.emit(id, info, { ...tabMap.get(id) }); };
+  env.update = update;
+  env.setUrl = (id, url) => update(id, { url }, { url });
+  env.loaded = (id) => update(id, { status: 'complete' }, { status: 'complete' });
   env.addTab = (t) => tabMap.set(t.id, { status: 'complete', ...t });
   env.closeTab = (id) => { tabMap.delete(id); onRemoved.emit(id); };
   env.run = async (method, params = {}) => {
@@ -461,4 +464,102 @@ test('resizing and grouping work where there is no website', async () => {
   assert.equal(env.windows.length, 0);
   env.addTab(tab(3, site));
   assert.equal(await asksFor(env, 'group_tabs', { tabIds: [2, 3], action: 'add' }), 'example.com');
+});
+
+// ---- the end of allow once ----
+
+// A new tab the user allowed once for `site`, as Firefox has it right after creating it.
+async function onceInNewTab(opening = { url: 'about:blank', status: 'loading' }) {
+  const env = await load({ tabs: [tab(1, 'about:newtab')] });
+  env.opening = opening;
+  await decided(env, 'once', 'new_tab', { url: site });
+  return env;
+}
+const asksAgain = async (env, id) => assert.equal(await asksFor(env, 'get_text', { tabId: id }), 'example.com');
+const stillAllowed = async (env, id) => {
+  await env.run('get_text', { tabId: id });
+  assert.equal(env.windows.length, 1);
+};
+
+test('new_tab that redirects elsewhere: the grant ends, coming back asks again', async () => {
+  const env = await onceInNewTab();
+  env.setUrl(50, 'https://b.test/landed');
+  env.loaded(50);
+  env.setUrl(50, site);
+  await asksAgain(env, 50);
+});
+
+test('new_tab whose page commits before the grant knows its tab', async () => {
+  const env = await onceInNewTab({ url: site });
+  env.setUrl(50, 'https://b.test/');
+  env.setUrl(50, site);
+  await asksAgain(env, 50);
+});
+
+test('new_tab that has already moved on when the grant learns its tab', async () => {
+  for (const status of ['loading', 'complete']) {
+    const env = await onceInNewTab({ url: 'https://b.test/', status });
+    env.setUrl(50, site);
+    await asksAgain(env, 50);
+  }
+});
+
+test('allow once does not end while the first page is on its way', async () => {
+  for (const landed of ['https://www.example.com/a', 'http://example.com/other/path', site]) {
+    const env = await onceInNewTab();
+    env.loaded(50); // the empty tab
+    env.setUrl(50, 'about:blank');
+    env.setUrl(50, landed);
+    env.loaded(50);
+    await stillAllowed(env, 50);
+  }
+  const download = await onceInNewTab(); // the tab stays blank
+  download.loaded(50);
+  download.setUrl(50, site);
+  await stillAllowed(download, 50);
+});
+
+test('a slow navigate keeps its grant until the page is there', async () => {
+  const env = await load({ tabs: [tab(1, 'https://ok.test/')], storage: { allowedSites: ['ok.test'] } });
+  // As after waitComplete gives up: the tab still loads and still shows the old page.
+  env.slow = async (p) => { env.update(p.tabId, { status: 'loading' }, { status: 'loading' }); return {}; };
+  env.timeoutScale = 1000;
+  await decided(env, 'once', 'navigate', { url: site });
+  env.setUrl(1, 'https://ok.test/#top'); // the old page, still there
+  env.loaded(1); // its cancelled load ends
+  env.setUrl(1, site);
+  env.loaded(1);
+  await stillAllowed(env, 1);
+});
+
+test('a destination that lands back on the old site ends the grant', async () => {
+  const env = await load({ tabs: [tab(1, 'https://ok.test/')], storage: { allowedSites: ['ok.test'] } });
+  env.redirect = 'https://ok.test/login';
+  await decided(env, 'once', 'navigate', { url: site });
+  env.setUrl(1, site);
+  await asksAgain(env, 1);
+});
+
+test('a tab that left the site while the question was open gets no grant', async () => {
+  const env = await load({ tabs: [tab(1, site)], storage: { allowedSites: ['ok.test'] } });
+  const call = env.run('get_text', {});
+  await env.opened();
+  env.setUrl(1, 'https://ok.test/');
+  await env.answer('once');
+  await call;
+  env.setUrl(1, site);
+  await asksAgain(env, 1);
+});
+
+test('one window for two calls about one site; a closed tab leaves no question behind', async () => {
+  const env = await load({ tabs: [tab(1, site)] });
+  const calls = [env.run('get_text', {}), env.run('get_text', {})];
+  const failed = Promise.all(calls.map((c) => assert.rejects(c, /No tab|no tab/)));
+  await env.opened();
+  await tick();
+  assert.equal(env.windows.length, 1);
+  env.closeTab(1);
+  await env.answer('once');
+  await failed;
+  assert.equal(env.windows.length, 1);
 });

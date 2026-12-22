@@ -54,7 +54,9 @@
   const deniedText = (host) => "The user didn't allow " + host + ". Don't retry for 10 minutes; do something else, or ask them.";
 
   // ---- state ----
-  const grants = []; // allow once: { tabId (null = the next new tab), host, until, arrived }
+  // Allow once: { tabId (null = the next new tab), host, until, arrived, from (the address the
+  // tab showed when the user answered, if Claude is about to take it elsewhere) }
+  const grants = [];
   const denied = new Map(); // host -> until
   let pending = null; // the one open question
   let stopped = null; // null until read from storage
@@ -92,6 +94,18 @@
     for (let i = grants.length - 1; i >= 0; i--) if (test(grants[i])) grants.splice(i, 1);
   }
 
+  // Is the grant over, now that its tab shows url? Notes arrival. Until then the tab may
+  // still be blank, or on the page it is leaving (which may change its own address).
+  function over(g, url, loaded) {
+    const at = classify(url);
+    if (at.host === g.host) { g.arrived = true; return false; }
+    if (g.arrived) return true;
+    if (at.kind === "blank") return false;
+    if (g.from === null) return true;
+    const page = (u) => u.split("#")[0];
+    return loaded ? page(url) !== page(g.from) : at.host !== classify(g.from).host;
+  }
+
   // tabId null = a tab that does not exist yet (new_tab).
   function isAllowed(s, host, tabId) {
     prune();
@@ -100,10 +114,10 @@
 
   // ---- the question ----
 
-  function openQuestion(host, tabId, originTabId) {
+  function openQuestion({ host, tabId, leaving = false }, originTabId) {
     let resolve;
     const p = {
-      id: crypto.randomUUID(), host, tabId, originTabId, windowId: null, deciding: false,
+      id: crypto.randomUUID(), host, tabId, leaving, originTabId, windowId: null, deciding: false,
       promise: new Promise((r) => { resolve = r; }),
     };
     p.resolve = resolve;
@@ -128,10 +142,18 @@
       } else if (decision === "once") {
         denied.delete(p.host);
         let arrived = false;
+        let from = null;
         if (p.tabId !== null) {
-          try { arrived = classify((await getTab(p.tabId)).url).host === p.host; } catch (e) { /* tab closed */ }
+          try {
+            const { url } = await getTab(p.tabId);
+            arrived = classify(url).host === p.host;
+            if (p.leaving) from = url;
+          } catch (e) { /* tab closed */ }
         }
-        grants.push({ tabId: p.tabId, host: p.host, until: Date.now() + ONCE_MS, arrived });
+        // A tab asked about where it was, and no longer there, has already left.
+        if (p.tabId === null || p.leaving || arrived) {
+          grants.push({ tabId: p.tabId, host: p.host, until: Date.now() + ONCE_MS, arrived, from });
+        }
       } else if (decision === "deny") {
         denied.set(p.host, Date.now() + DENY_MS);
       }
@@ -152,7 +174,7 @@
       if (origin === null) origin = await resolveTabId({}).catch(() => null);
       // Someone else may have asked while we looked up the tab.
       if (pending && pending.host !== need.host) throw new Error(busyText(pending.host));
-      if (!pending) openQuestion(need.host, need.tabId, origin);
+      if (!pending) openQuestion(need, origin);
     }
     let timer;
     const answer = await Promise.race([
@@ -194,7 +216,8 @@
       if (dest.kind === "privileged" || dest.kind === "refused") throw new Error(refusedText(String(params.url).slice(0, 100)));
       params.url = dest.href; // Firefox must load exactly what was checked
       if (dest.kind === "blank") return clear();
-      return need(dest.host, method === "navigate" ? params.tabId : null);
+      const question = need(dest.host, method === "navigate" ? params.tabId : null);
+      return question && { ...question, leaving: method === "navigate" };
     }
 
     if (method === "focus_state") return checkKeyboard(s, await pin(), need, params);
@@ -282,14 +305,22 @@
     if (method === "new_tab") {
       const host = params.url && classify(params.url).host;
       const grant = grants.find((g) => g.tabId === null && g.host === host);
-      if (grant && data) grant.tabId = data.tabId;
+      if (grant && data) {
+        grant.tabId = data.tabId;
+        // The page may have committed, even moved on, before the grant knew its tab.
+        try {
+          const { url, status } = await browser.tabs.get(data.tabId);
+          if (over(grant, url, status === "complete")) dropGrants((g) => g === grant);
+        } catch (e) { dropGrants((g) => g === grant); }
+      }
       return data;
     }
     if (UNGATED.has(method) || ACTIONS.has(method)) return data;
     let tab;
     try { tab = await browser.tabs.get(params.tabId); } catch (e) { return data; }
-    // A grant for a destination that redirected elsewhere must not linger.
-    if (method === "navigate") dropGrants((g) => g.tabId === params.tabId && !g.arrived);
+    // A grant for a destination that redirected elsewhere must not linger. A tab still
+    // loading may be on its way there: tabs.onUpdated sees where it ends up.
+    if (method === "navigate" && tab.status === "complete") dropGrants((g) => g.tabId === params.tabId && !g.arrived);
     const s = await settings();
     if (!s.asking) return data;
     const at = classify(tab.url);
@@ -318,14 +349,10 @@
   });
 
   // ---- leaving a site ends "allow once" ----
-  browser.tabs.onUpdated.addListener((tabId, info) => {
-    if (!info.url) return;
-    const host = classify(info.url).host;
-    dropGrants((g) => {
-      if (g.tabId !== tabId) return false;
-      if (g.host === host) { g.arrived = true; return false; }
-      return g.arrived;
-    });
+  browser.tabs.onUpdated.addListener((tabId, info, tab) => {
+    const left = (url, loaded) => dropGrants((g) => g.tabId === tabId && over(g, url, loaded));
+    if (info.url) left(info.url, false);
+    if (info.status === "complete") left(tab.url, true);
   });
   browser.tabs.onRemoved.addListener((tabId) => dropGrants((g) => g.tabId === tabId));
   browser.windows.onRemoved.addListener((windowId) => {
