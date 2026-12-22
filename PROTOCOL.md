@@ -111,7 +111,7 @@ Methods that run code in the page can also return:
 
 For `click`, `type`, `press_key`: if the page unloads before replying, the result is `{navigated: true}`.
 
-In a tab that isn't in front, or while another program is in use, Firefox moves the focus without telling the page. The extension then sends `blur`, `focusout`, `focus` and `focusin` itself; `change` follows for an edited field.
+In a tab that isn't in front, or while another program is in use, Firefox moves the focus without telling the page. The extension then sends `blur`, `focusout`, `focus` and `focusin` itself, also after trusted input; `change` follows for an edited field.
 
 ## Methods: tabs and navigation
 
