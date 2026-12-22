@@ -48,7 +48,7 @@ test('refuses system folders, also through symlinks', async () => {
   await assert.rejects(loadFiles([at('host.txt')]), /under \/etc/);
   await assert.rejects(loadFiles(['/etc/hostname']), /under \/etc/);
   await assert.rejects(loadFiles(['/proc/version']), /under \/proc/);
-  await assert.rejects(loadFiles([raw('..', '..', 'etc', 'hostname')]), /under \/etc/);
+  await assert.rejects(loadFiles([raw(path.relative(dir, '/etc/hostname'))]), /under \/etc/);
   await assert.rejects(loadFiles(['/dev/null']), /under \/dev/);
 });
 

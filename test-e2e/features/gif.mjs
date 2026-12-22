@@ -1,9 +1,10 @@
 // E2E for firefox_gif_*: headless Firefox, records clicks on a fixture whose colour changes.
 // Run from the repository root: node test-e2e/features/gif.mjs
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startHarness } from '../lib/harness.mjs';
 
@@ -79,7 +80,16 @@ const RED = [255, 30, 30];
 let harness;
 let failed = false;
 try {
-  harness = await startHarness({ wsPort: 47916, httpPort: 8776, fixturesDir });
+  harness = await startHarness({
+    wsPort: 47916, httpPort: 8776, fixturesDir,
+    // test only: a #zoom<percent> address zooms that tab (zoom is per site, so localhost is used)
+    patchExtension: (dir) => appendFile(path.join(dir, 'background.js'), `
+browser.tabs.onUpdated.addListener((id, info) => {
+  const zoom = /#zoom(\\d+)/.exec(info.url || "");
+  if (zoom) browser.tabs.setZoom(id, zoom[1] / 100);
+});
+`),
+  });
   const { tool } = harness;
 
   const { tabId } = await tool('new_tab', { url: `${URL_BASE}/gif.html` });
@@ -155,6 +165,39 @@ try {
 
   await tool('gif_start', { tabId: other });
   assert.equal((await tool('gif_stop', { save: false })).discarded, true);
+
+  // Page zoom: frames are as wide as asked, and the click ring is still on its target.
+  const zoomed = (await tool('new_tab', { url: 'http://localhost:8776/gif.html' })).tabId;
+  await tool('wait_for', { tabId: zoomed, selector: '#far' });
+  const js = async (code) => (await tool('eval_js', { tabId: zoomed, code })).result;
+  const zoomTo = async (percent) => {
+    await js(`location.hash = "zoom${percent}"; 1`);
+    await sleep(800);
+    assert.equal(await js('devicePixelRatio'), percent / 100, 'zoom was not set');
+  };
+  const record = async (name, during) => {
+    await tool('gif_start', { tabId: zoomed, maxWidth: 300 });
+    await during();
+    const file = path.join(out, `${name}.gif`);
+    await tool('gif_stop', { path: file });
+    return decodeGif(await readFile(file));
+  };
+  for (const percent of [200, 50]) {
+    await zoomTo(percent);
+    const [w, h] = [await js('innerWidth'), await js('innerHeight')];
+    const z = await record(`zoom${percent}`, () => tool('click', { tabId: zoomed, x: 100, y: 50 }));
+    assert.equal(z.width, 300, `width at ${percent}%`);
+    assert.ok(Math.abs(z.height - h * 300 / w) <= 2, `height ${z.height} at ${percent}%`);
+    close(z.pixel(1, Math.round(100 * 300 / w) + 16, Math.round(50 * 300 / w)), RED, `ring at ${percent}%`);
+  }
+  // Zooming while recording: one size for the whole GIF, taken from the first frame.
+  await zoomTo(100);
+  const mixed = await record('mixed', async () => {
+    for (const percent of [200, 50]) { await zoomTo(percent); await tool('get_text', { tabId: zoomed }); }
+  });
+  assert.equal(mixed.width, 300);
+  assert.ok(mixed.frames.length >= 2, 'no frames after zooming');
+  for (const f of mixed.frames) assert.deepEqual([f.width, f.height], [300, mixed.height]);
   console.log('PASS gif e2e');
 } catch (e) {
   failed = true;

@@ -1,7 +1,9 @@
 // E2E for firefox_network_requests in headless Firefox.
 import assert from 'node:assert/strict';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +19,23 @@ const slowPort = await listen(slow);
 const spare = net.createServer();
 const closedPort = await listen(spare);
 await new Promise((resolve) => spare.close(resolve));
+
+// A page with a link that only downloads a file and one that answers 204 (the fixture server
+// can't set headers).
+const files = http.createServer((req, res) => {
+  if (req.url === '/file') res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="network-file.bin"' }).end('data');
+  else if (req.url === '/nothing') res.writeHead(204).end();
+  else if (req.url === '/page') res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><a id="file" href="/file">file</a> <a id="nothing" href="/nothing">nothing</a>');
+  else res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+});
+await new Promise((resolve) => files.listen(8794, '127.0.0.1', resolve));
+const FILES = 'http://127.0.0.1:8794';
+
+// Firefox saves downloads without asking: point its download folder at a temporary one.
+const config = await mkdtemp(path.join(os.tmpdir(), 'network-e2e-'));
+const downloads = path.join(config, 'downloads');
+await writeFile(path.join(config, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
+process.env.XDG_CONFIG_HOME = config;
 
 const h = await startHarness({ wsPort: 47912, httpPort: HTTP, fixturesDir: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures') });
 let failed = 0;
@@ -104,10 +123,58 @@ try {
     console.log('after going back:', JSON.stringify(back));
     assert.equal(new URL(back.url).host, `127.0.0.1:${HTTP}`);
     assert.ok(!JSON.stringify(back.requests).includes('localhost'), 'the other site is listed');
-    // The page came from the back/forward cache, which is the case being tested.
-    assert.match(back.note ?? '', /Reload/);
     await h.tool('reload', { tabId });
     await listWhen({}, (l) => l.requests[0]?.status);
+  });
+  await check('back and forward through the page cache: each site keeps its own requests', async () => {
+    const a = `${BASE}/network-ping.html?a`;
+    const b = `http://localhost:${HTTP}/network-ping.html?b`;
+    const pings = (r, host) => r.requests.filter((e) => e.url.endsWith(`ping=${host}`)).length;
+    const js = async (code) => (await h.tool('eval_js', { tabId, code })).result;
+    const only = (r, host, other) =>
+      assert.deepEqual(r.requests.filter((e) => new URL(e.url).hostname !== host).map((e) => e.url), [], `${other} is listed under ${host}`);
+    await h.tool('navigate', { tabId, url: a });
+    await listWhen({ limit: 500 }, (r) => pings(r, '127.0.0.1') > 0);
+    await h.tool('navigate', { tabId, url: b });
+    await listWhen({ limit: 500 }, (r) => pings(r, 'localhost') > 0);
+
+    await h.tool('go_back', { tabId });
+    assert.equal(await js('window.fromPageCache'), true, 'A was not restored from the page cache');
+    await sleep(800);
+    const onA = await list({ limit: 500 });
+    only(onA, '127.0.0.1', 'localhost');
+    const before = pings(onA, '127.0.0.1');
+    assert.ok(before > 0, `A's requests are missing: ${onA.note}`);
+    assert.ok(pings(await listWhen({ limit: 500 }, (r) => pings(r, '127.0.0.1') > before), '127.0.0.1') > before, 'new requests of A are missing');
+
+    await h.tool('go_forward', { tabId });
+    assert.equal(await js('window.fromPageCache'), true, 'B was not restored from the page cache');
+    await sleep(800);
+    const onB = await list({ limit: 500 });
+    only(onB, 'localhost', '127.0.0.1');
+    assert.ok(pings(onB, 'localhost') > 0, `B's requests are missing: ${onB.note}`);
+  });
+  await check('a download or a 204 keeps the page\'s list, pushState too', async () => {
+    const page = `${FILES}/page`;
+    const js = (code) => h.tool('eval_js', { tabId, code });
+    await h.tool('navigate', { tabId, url: page });
+    await js('fetch("/early").then(() => 1)');
+    await listWhen({}, (r) => find(r, '/early')[0]?.status);
+    const expect = async (ends, what) => {
+      const r = await listWhen({}, (l) => ends.every((end) => find(l, end)[0]?.status));
+      assert.equal(r.url.startsWith(FILES), true, r.url);
+      for (const end of ends) assert.ok(find(r, end).length, `${what}: ${end} is missing from ${JSON.stringify(r.requests.map((e) => e.url))} ${r.note ?? ''}`);
+    };
+    await h.tool('click', { tabId, selector: '#file' });
+    await sleep(1500);
+    await expect(['/page', '/early', '/file'], 'after a download');
+    assert.ok((await readdir(downloads)).includes('network-file.bin'), 'the file was not downloaded');
+    await h.tool('click', { tabId, selector: '#nothing' });
+    await sleep(800);
+    await js('fetch("/late").then(() => 1)');
+    await expect(['/page', '/early', '/file', '/nothing', '/late'], 'after a 204');
+    await js('history.pushState(null, "", "/pushed"); 1');
+    await expect(['/page', '/late'], 'after pushState');
   });
   await check('clear', async () => {
     assert.ok((await list({ clear: true })).total > 0);
@@ -118,6 +185,9 @@ try {
   await h.cleanup();
   slow.closeAllConnections();
   slow.close();
+  files.closeAllConnections();
+  files.close();
+  await rm(config, { recursive: true, force: true });
 }
 console.log(failed ? `${failed} check(s) failed` : 'all network checks passed');
 process.exit(failed ? 1 : 0);

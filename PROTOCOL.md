@@ -212,7 +212,7 @@ GIF tools (server only): `gif_start {tabId?, maxWidth?=800 (100 to 1600)}`, `gif
 | Method and params | Result | Own errors |
 |---|---|---|
 | `console_logs {tabId?, level?, pattern?, limit?=100, clear?}` | `{url, entries: [{level, text, time, source?, frame?}], note?}`. All frames; 500 entries per frame, 2000 characters each. `level`: error, warn, info, log, debug | `level must be one of ...`, `Cannot read logs from this page ...` |
-| `network_requests {tabId?, urlPattern?, type?, failedOnly?, limit?=100, clear?}` | `{url, total, requests: [{url, method, type, status, statusText?, ms, size?, fromCache, error?, time}], note?}`. 500 per tab; no headers or bodies; reset on top-level navigation | `Network requests are not recorded in private windows. ...` |
+| `network_requests {tabId?, urlPattern?, type?, failedOnly?, limit?=100, clear?}` | `{url, total, requests: [{url, method, type, status, statusText?, ms, size?, fromCache, error?, time}], note?}`. 500 per tab; no headers or bodies. Lists only requests made by pages on the host the tab shows now. A new page starts a fresh list; a download, a 204 or `pushState` keeps it | `Network requests are not recorded in private windows. ...` |
 | `dialogs {tabId?}` | `{url, dialogs: [{type, message, answer, time, frame?}]}`. Last 100 per tab; text from a site the user hasn't allowed is hidden | |
 | `dialog_answer {tabId?, accept, text?}` | `{armed: true, expiresInSeconds: 30}`. Next dialog of the top page only | `dialog_answer needs accept: true or false.`, `Cannot set a dialog answer on this page. ...` |
 | `site_permissions {}` | `{askingBeforeNewSites, tabId, site, status}`. `status`: `always_allowed`, `allowed_once`, `refused_by_user`, `not_allowed_yet`, `not_a_website` | |

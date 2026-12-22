@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ping</title>
+<p>Keeps fetching, also after it comes back from the page cache.</p>
+<script>
+  addEventListener("pageshow", (e) => { window.fromPageCache = e.persisted; });
+  setInterval(() => fetch("network-script.js?ping=" + location.hostname, { cache: "no-store" }), 200);
+</script>

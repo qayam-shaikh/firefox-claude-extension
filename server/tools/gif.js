@@ -102,7 +102,7 @@ function pixels(frame, size) {
   const height = size?.height ?? img.height;
   let rgba = img.data;
   if (img.width !== width || img.height !== height) {
-    // The window was resized during the recording.
+    // The window was resized or zoomed during the recording.
     rgba = Buffer.alloc(width * height * 4, 255);
     for (let y = 0; y < Math.min(height, img.height); y++) {
       img.data.copy(rgba, y * width * 4, y * img.width * 4, (y * img.width + Math.min(width, img.width)) * 4);

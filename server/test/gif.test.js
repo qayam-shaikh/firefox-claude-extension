@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -42,6 +44,33 @@ function parseGif(buf) {
   assert.equal(p, buf.length - 1);
   return out;
 }
+
+/** The extension's gif_frame against a tab of 1200 window pixels; Firefox renders at scale * zoom. */
+async function frameOf({ zoom, scriptable = true, maxWidth = 500 }) {
+  const methods = {};
+  let image;
+  const css = Math.round(1200 / zoom);
+  vm.runInNewContext(readFileSync(new URL('../../extension/features/gif.js', import.meta.url), 'utf8'), {
+    registerMethods: (m) => Object.assign(methods, m),
+    getTab: async () => ({ width: 1200 }),
+    browser: { tabs: {
+      executeScript: async () => { if (!scriptable) throw new Error('no'); return [css]; },
+      getZoom: async () => zoom,
+      captureTab: async (_id, { scale }) => { image = Math.round(css * scale * zoom); return 'data:'; },
+    } },
+  });
+  const { viewportWidth } = await methods.gif_frame({ tabId: 1, maxWidth });
+  return { image, viewportWidth };
+}
+
+test('frame width ignores the page zoom and stays within maxWidth', async () => {
+  for (const zoom of [0.5, 1, 2]) {
+    assert.deepEqual(await frameOf({ zoom }), { image: 500, viewportWidth: 1200 / zoom }, `zoom ${zoom}`);
+    assert.deepEqual(await frameOf({ zoom, scriptable: false }), { image: 500, viewportWidth: 1200 / zoom }, `unscriptable, zoom ${zoom}`);
+  }
+  // A page narrower than maxWidth is never enlarged.
+  assert.equal((await frameOf({ zoom: 3 })).image, 400);
+});
 
 test('delays are real time clamped to 0.4-2.5 s', () => {
   const frames = [0, 100, 1100, 60000].map((at) => ({ at }));

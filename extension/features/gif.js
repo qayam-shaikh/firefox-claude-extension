@@ -45,11 +45,13 @@
 
     async gif_frame({ tabId, maxWidth }) {
       const tab = await getTab(tabId);
-      let width = tab.width;
+      const zoom = await browser.tabs.getZoom(tabId);
+      let width = tab.width / zoom; // the page's width in CSS px
       try { width = (await run(tabId, "window.innerWidth")) || width; } catch (e) { /* page can't be scripted */ }
       const options = { format: "png" };
-      // Without an explicit scale a HiDPI screen gives frames at devicePixelRatio.
-      if (width) options.scale = Math.min(1, (maxWidth || 800) / width);
+      // Without an explicit scale a HiDPI screen gives frames at devicePixelRatio. Firefox also
+      // multiplies the scale by the page zoom, so divide that out.
+      if (width) options.scale = Math.min(1, (maxWidth || 800) / width) / zoom;
       const dataUrl = await browser.tabs.captureTab(tabId, options);
       return { dataUrl, viewportWidth: width };
     },
