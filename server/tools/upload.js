@@ -41,6 +41,8 @@ export function blockedReason(p) {
   }
   // Windows partition: saved logins and browser profiles.
   if (parts.some((c) => c.toLowerCase() === 'appdata')) return 'it is inside a Windows AppData folder, where browser profiles live';
+  // The same on macOS, which ignores upper and lower case in names.
+  if (/^\/Users\/[^/]+\/Library(\/|$)/i.test(p)) return 'it is inside the Library folder of macOS, where keychains and browser profiles live';
   const dir = BLOCKED_DIRS.find((d) => p === d || p.startsWith(d + '/'));
   return dir ? `it is under ${dir}, a system folder` : null;
 }

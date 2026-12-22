@@ -146,7 +146,7 @@ function remove(given) {
       say(`Claude Code: removed "${name}".`);
     }
   }
-  say('To remove the extension: open about:addons in Firefox and remove "Claude Firefox Bridge".');
+  say('To remove the extension: open about:addons in Firefox and remove "Unofficial Claude Extension for Firefox".');
   say('A temporary add-on also goes away when you close Firefox.');
 }
 

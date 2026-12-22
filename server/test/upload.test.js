@@ -62,10 +62,10 @@ test('one bad path fails the whole call', async () => {
 
 test('blockedReason', () => {
   for (const p of ['/home/u/.ssh/id_rsa', '/home/u/.config/x', '/var/log/syslog', '/root/a', '/sys/x', '/mnt/windows/Users/u/AppData/Local/x', '/private/etc/hosts',
-    'C:\\Users\\u\\.ssh\\id_rsa', 'C:\\Users\\u\\AppData\\Local\\x']) {
+    'C:\\Users\\u\\.ssh\\id_rsa', 'C:\\Users\\u\\AppData\\Local\\x', '/Users/u/Library/Keychains/x', '/Users/u/library']) {
     assert.ok(blockedReason(p), p);
   }
-  for (const p of ['/home/u/Documents/cv.pdf', '/tmp/a.b/c', '/home/u/etc/x', '/variable/x', '/home/u/a..b']) {
+  for (const p of ['/home/u/Documents/cv.pdf', '/tmp/a.b/c', '/home/u/etc/x', '/variable/x', '/Users/u/Documents/Library/x', '/home/u/Library/x', '/home/u/a..b']) {
     assert.equal(blockedReason(p), null, p);
   }
 });
