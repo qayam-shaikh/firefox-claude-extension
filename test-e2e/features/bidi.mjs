@@ -126,6 +126,7 @@ await run('with --remote-debugging-port', [`--remote-debugging-port=${BIDI}`], a
     const [up] = await p.events('pointerup', 'knob').then(async (e) => (e.length ? e : p.events('pointerup')));
     assert.ok(up?.trusted, JSON.stringify(up));
     assert.ok(parseInt(up.data, 10) > 200, 'knob at ' + up.data);
+    assert.ok(await p.js('rested') >= 80, 'let go while still moving: ' + await p.js('rested'));
   });
 
   await check('HTML5 drag and drop: auto uses synthetic events, trusted refuses', async () => {

@@ -72,7 +72,7 @@ export function typingBatches(text, size = BATCH) {
   return batches;
 }
 
-const move = (p) => ({ type: 'pointerMove', x: p.x, y: p.y, duration: 0, origin: 'viewport' });
+const move = (p, duration = 0) => ({ type: 'pointerMove', x: p.x, y: p.y, duration, origin: 'viewport' });
 const mouse = (actions) => [{ type: 'pointer', id: 'firefox-claude-mouse', parameters: { pointerType: 'mouse' }, actions }];
 const keyboard = (actions) => [{ type: 'key', id: 'firefox-claude-keys', actions }];
 const clickAt = (p, count = 1) => mouse([move(p), ...Array.from({ length: count }, () => [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }]).flat()]);
@@ -266,9 +266,10 @@ export default function register({ tool, call, log, z, bidi = sharedBidi({ log }
       const from = usable(info.from, 'drag from');
       const to = usable(info.to, 'drag to');
       if (from.draggable) throw new NotTrustable("Firefox can't complete HTML5 drag-and-drop with trusted events.");
-      const steps = Array.from({ length: 8 }, (_, i) => move({ x: from.x + (to.x - from.x) * (i + 1) / 8, y: from.y + (to.y - from.y) * (i + 1) / 8 }));
+      // Moves that take time, and a rest before letting go: else a map takes the drag for a fling.
+      const steps = Array.from({ length: 8 }, (_, i) => move({ x: from.x + (to.x - from.x) * (i + 1) / 8, y: from.y + (to.y - from.y) * (i + 1) / 8 }, 30));
       await perform(await findContext(info.marker), mouse([
-        move(from), { type: 'pointerDown', button: 0 }, ...steps, move(to), { type: 'pointerUp', button: 0 },
+        move(from), { type: 'pointerDown', button: 0 }, ...steps, move(to), { type: 'pause', duration: 100 }, { type: 'pointerUp', button: 0 },
       ]));
     }));
 

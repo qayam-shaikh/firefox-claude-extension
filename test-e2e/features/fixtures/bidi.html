@@ -30,6 +30,9 @@
   let held = false;
   knob.addEventListener("pointerdown", (e) => { held = true; note(e); });
   addEventListener("pointermove", (e) => { if (held) knob.style.left = Math.max(0, Math.min(280, e.clientX - 20)) + "px"; });
+  let movedAt = 0;
+  addEventListener("pointermove", () => { if (held) movedAt = performance.now(); });
+  addEventListener("pointerup", () => { if (held) window.rested = performance.now() - movedAt; });
   addEventListener("pointerup", (e) => { if (held) { held = false; note(e, knob.style.left); } });
   const card = document.getElementById("card"), zone = document.getElementById("zone");
   card.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", "payload"); note(e); });
