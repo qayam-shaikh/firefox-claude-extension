@@ -35,28 +35,22 @@ export async function startOracle({ wsPort, httpPort, bidiPort }) {
   });
   const { tool } = h;
   let failed = 0, page = 0;
-  const firstTab = (await tool('list_tabs'))[0].tabId;
   const tabId = (await tool('new_tab', { url: `${base}/input.html` })).tabId;
   await tool('wait_for', { tabId, selector: '#pop' });
 
   const js = async (code, tab = tabId) => (await tool('eval_js', { tabId: tab, code })).result;
 
-  // Real Tab keys can leave the page for Firefox's own buttons. Then the next page doesn't
-  // have the focus either, and gets no focus or change events. Switching tabs gives it back.
-  async function ensureFocus() {
-    if (await js('document.hasFocus()')) return;
-    await tool('activate_tab', { tabId: firstTab });
-    await tool('activate_tab', { tabId });
-    for (let i = 0; !(await js('document.hasFocus()')); i++) {
-      assert.ok(i < 40, 'the test page did not get the focus');
-      await sleep(50);
-    }
-  }
-
   // A new URL every time, so it is always a full load.
   async function open(setup, file = 'input.html') {
-    await tool('navigate', { tabId, url: `${base}/${file}?n=${++page}` });
-    await ensureFocus();
+    const load = () => tool('navigate', { tabId, url: `${base}/${file}?n=${++page}` });
+    await load();
+    // Real Tab keys can leave the page for Firefox's own buttons. Then the next page doesn't
+    // have the focus either, and gets no focus or change events. A click gives it back.
+    if (!(await js('document.hasFocus()'))) {
+      await tool('click', { tabId, x: 1, y: 1, mode: 'trusted' });
+      await load();
+      assert.ok(await js('document.hasFocus()'), 'the test page did not get the focus');
+    }
     await js(`${setup || ''}; log.length = 0; 0`);
   }
 
@@ -80,7 +74,7 @@ export async function startOracle({ wsPort, httpPort, bidiPort }) {
     let last, same = 0;
     for (let i = 0; i < 40 && same < 2; i++) {
       const now = show(await js(`new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done(
-        [scrollX, scrollY, ...[...document.querySelectorAll("[data-scroller]")].flatMap((e) => [e.scrollLeft, e.scrollTop])])))), 60))`));
+        [scrollX, scrollY, ...[...document.querySelectorAll("[data-scroller]")].flatMap((e) => [e.scrollLeft, e.scrollTop])]))), 60))`));
       same = now === last ? same + 1 : 0;
       last = now;
     }
