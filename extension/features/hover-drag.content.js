@@ -5,6 +5,7 @@
   window.__claudeHoverDragInjected = true;
 
   const findEl = window.__claudeFind; // content.js is injected first
+  const deepFromPoint = window.__claudeFromPoint;
 
   // { el, x, y } for a ref/selector (its centre) or a viewport point.
   function resolve(spec, what) {
@@ -133,16 +134,6 @@
     channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
     channel.port2.postMessage(0);
   });
-
-  function deepFromPoint(x, y) {
-    let el = document.elementFromPoint(x, y);
-    while (el && el.shadowRoot) {
-      const inner = el.shadowRoot.elementFromPoint(x, y);
-      if (!inner || inner === el) break;
-      el = inner;
-    }
-    return el;
-  }
 
   const eventAt = (p, last, more) => Object.assign({
     clientX: p.x, clientY: p.y, screenX: p.x + window.mozInnerScreenX, screenY: p.y + window.mozInnerScreenY,

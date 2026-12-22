@@ -347,7 +347,9 @@
     if (own.type === "code editor") return { type: own.type, value: wanted, note: "Check the editor's text with firefox_get_text or a screenshot." };
     const now = await settle(own.el, p);
     if (!now) return replaced({ type: own.type, value: wanted });
-    if (now.innerText === before && squash(before) !== squash(wanted)) throw new Error(REVERTED);
+    // The same text again is no failure if it is what was asked for: "07" for 7, "Mar" for 3.
+    const same = !wanted || squash(before) === squash(wanted) || Number(now.getAttribute("aria-valuenow") || before) === Number(wanted);
+    if (now.innerText === before && !same) throw new Error(REVERTED);
     return { type: own.type, value: now.innerText };
   }
 

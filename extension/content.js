@@ -215,6 +215,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     }
     return el;
   }
+  window.__claudeFromPoint = deepFromPoint;
 
   // The next element up, the way events travel: through slots and out of shadow roots.
   const parentOf = (node) => node.assignedSlot || node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
@@ -685,8 +686,9 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
   function standIn(el) {
     if (el.matches(".monaco-editor textarea.inputarea, textarea.ime-text-area, textarea.ace_text-input")) return true;
     if (!el.getClientRects().length) return false; // simply hidden
-    const tiny = (n) => { const r = n.getBoundingClientRect(); return r.width < 8 || r.height < 8; };
-    return getComputedStyle(el).opacity === "0" || tiny(el) || (!!el.parentElement && tiny(el.parentElement)); // none at the top of a shadow root
+    // No parent at the top of a shadow root; one with "display: contents" has no box to measure.
+    const tiny = (n) => { const r = n && n.getClientRects().length && n.getBoundingClientRect(); return !!r && (r.width < 8 || r.height < 8); };
+    return getComputedStyle(el).opacity === "0" || tiny(el) || tiny(el.parentElement);
   }
 
   // The element a code editor takes the keyboard with, given it or a part of the editor.

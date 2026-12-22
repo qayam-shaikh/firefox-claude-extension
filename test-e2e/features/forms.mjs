@@ -120,11 +120,13 @@ try {
         await set(target, '');
         eq(await own(id), '');
       }
+      eq(await set('#boxless', 'plain'), { type: 'textarea', value: 'plain' }); // its parent has no box
     });
     await check(`${where}a date segment`, async () => {
       await reset('day');
       eq(await set('#day', '22'), { type: 'spinbutton', value: '22' });
       eq((await set('#day', '7')).value, '07');
+      eq((await set('#day', '7')).value, '07'); // the same again is no failure
       await press('3'); // the page's own digits, not only what is drawn
       eq(await own('day'), '73');
     });

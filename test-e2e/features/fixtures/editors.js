@@ -7,7 +7,8 @@
     <div id="cm" class="CodeMirror"><div style="overflow: hidden; width: 3px; height: 0"><textarea></textarea></div><pre></pre></div>
     <div id="own-code"><textarea style="position: absolute; opacity: 0; width: 1px; height: 1em"></textarea><pre></pre></div>
     <span id="day" role="spinbutton" contenteditable tabindex="0">DD</span>
-    <input id="picker">`;
+    <input id="picker">
+    <div style="display: contents"><textarea id="boxless"></textarea></div>`;
   const $ = (id) => document.getElementById(id);
   const editors = window.editors = {};
 

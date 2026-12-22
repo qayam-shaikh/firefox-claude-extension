@@ -81,6 +81,10 @@ try {
     assert.equal(await js('vault.peek("sel")'), 'a');
     await t('hover', { ref: await refOf('Menu') });
     assert.deepEqual(await log(), ['menu over']);
+    const [, x, y] = (await t('screenshot', { ref: await refOf('Menu') }))[1].text.match(/x=(\d+) y=(\d+)/);
+    await t('hover', { selector: '#before' });
+    await t('hover', { x: +x + 5, y: +y + 5 });
+    assert.deepEqual(await log(), ['menu over'], 'by point');
   });
 
   await check('screenshot of an element by selector inside a component', async () => {
