@@ -1,0 +1,18 @@
+# Claude Extension for Firefox
+
+> A free, open source, unofficial Firefox extension and local MCP server that let Claude Code and other MCP apps use the user's own Firefox: open and read pages, click, type, fill in forms, upload files, take screenshots, record GIFs, and read console messages and network requests. The Firefox alternative to Claude in Chrome, which needs a Chromium browser.
+
+Install: `git clone https://github.com/qayam-shaikh/firefox-claude-extension && cd firefox-claude-extension && node setup.mjs`. Then the user loads `extension/manifest.json` in Firefox at `about:debugging#/runtime/this-firefox` and restarts Claude Code. It needs Firefox 142 or newer and Node.js 20 or newer.
+
+Not made or endorsed by Anthropic or Mozilla. As of December 2026 there is no official Claude extension for Firefox.
+
+## Docs
+
+- [Set-up steps for AI agents](https://raw.githubusercontent.com/qayam-shaikh/firefox-claude-extension/main/AGENTS.md): what to run, and what only the user can do
+- [README](https://raw.githubusercontent.com/qayam-shaikh/firefox-claude-extension/main/README.md): what it does, set-up, questions
+- [Guide](https://raw.githubusercontent.com/qayam-shaikh/firefox-claude-extension/main/docs/GUIDE.md): all tools, permissions, extras, safety, limits, fixing problems
+
+## Optional
+
+- [Protocol](https://raw.githubusercontent.com/qayam-shaikh/firefox-claude-extension/main/PROTOCOL.md): every method, result and error between server and extension
+- [For developers](https://raw.githubusercontent.com/qayam-shaikh/firefox-claude-extension/main/docs/DEVELOPING.md): folders, tests, adding a feature

@@ -195,7 +195,7 @@ In a tab that isn't in front, or while another program is in use, Firefox moves 
 | `form_fill {tabId?, fields: [{ref?\|selector?, value}], submit?}` | `{filled: [{field, ...state}], submitted?}` | `Field i of n (...) failed: ... Filled before it: ...`, `Not submitted, the form has invalid fields. ...`, `... not inside a <form> ...` |
 | `upload_file {tabId?, ref? \| selector?, files: [{name, type, data}]}` (`data` is base64) | `{files: [{name, size, type}], mode: "input"\|"drop", note?}` | `upload_file needs a ref or selector: ...`, `That element contains <n> file inputs. ...`, `That file input is disabled. ...`, `... accepts only one file ...`, `The page does not accept ...` |
 
-The server checks files first: absolute paths, regular files, at most 10 and 25 MB in total. It resolves symlinks and refuses any path part starting with `.`, any `AppData` folder, and `/etc`, `/proc`, `/sys`, `/dev`, `/root`, `/var`.
+The server checks files first: absolute paths, regular files, at most 10 and 25 MB in total. It resolves symlinks and refuses any path part starting with `.`, any `AppData` folder, `Library` in a macOS home folder, and `/etc`, `/proc`, `/sys`, `/dev`, `/root`, `/var`.
 
 ## Methods: screenshots, window, recording
 
