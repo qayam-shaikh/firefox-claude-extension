@@ -1,12 +1,13 @@
 {
   "manifest_version": 2,
-  "name": "Claude Firefox Bridge",
+  "name": "Unofficial Claude Extension for Firefox",
   "version": "0.4.0",
-  "description": "Lets Claude Code control Firefox through a local WebSocket bridge.",
+  "description": "Lets Claude use your Firefox: open pages, read, click, type, fill in forms and take screenshots. Needs Claude Code or another MCP app, and a small program on your computer.",
+  "homepage_url": "https://github.com/qayam-shaikh/firefox-claude-extension",
   "browser_specific_settings": {
-    "gecko": { "id": "firefox-claude@local", "strict_min_version": "142.0", "data_collection_permissions": { "required": ["none"] } }
+    "gecko": { "id": "firefox-claude@local", "strict_min_version": "142.0", "data_collection_permissions": { "required": ["websiteContent", "browsingActivity"] } }
   },
-  "permissions": ["tabs", "activeTab", "<all_urls>", "storage", "tabGroups", "webRequest", "webRequestBlocking"],
+  "permissions": ["tabs", "<all_urls>", "storage", "tabGroups", "webRequest", "webRequestBlocking"],
   "background": {
     "scripts": [
       "config.js",
@@ -29,7 +30,7 @@
     { "matches": ["<all_urls>"], "js": ["features/page-hooks.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true }
   ],
   "browser_action": {
-    "default_title": "Claude Firefox Bridge",
+    "default_title": "Claude Extension (unofficial)",
     "default_popup": "popup.html",
     "default_icon": "icons/icon.svg"
   },

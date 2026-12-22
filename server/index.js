@@ -10,7 +10,10 @@ import { createRealInput } from './realinput.js';
 const PORT = Number(process.env.FIREFOX_CLAUDE_PORT) || 47823;
 const CALL_TIMEOUT_MS = 30000;
 const PING_MS = 20000;
-const NOT_CONNECTED = 'Firefox extension not connected. Open Firefox with the firefox-claude extension loaded.';
+const MANIFEST = fileURLToPath(new URL('../extension/manifest.json', import.meta.url));
+const NOT_CONNECTED = 'Firefox extension not connected. Ask the user to open Firefox and click the extension\'s icon. '
+  + 'If it says Stopped: "Let Claude connect again". No icon: a temporary extension is gone when Firefox closes. Load it again: '
+  + `about:debugging#/runtime/this-firefox, "Load Temporary Add-on", then pick ${MANIFEST}`;
 const IN_USE = `Firefox bridge is in use by another Claude session (port ${PORT}).`;
 
 const log = (...a) => console.error('[firefox-claude]', ...a);
