@@ -562,7 +562,7 @@ function __claudeRegister(h) { Object.assign(__claudeHandlers, h); }
     if (el.matches(".monaco-editor textarea.inputarea, textarea.ime-text-area, textarea.ace_text-input")) return true;
     if (!el.getClientRects().length) return false; // simply hidden
     const tiny = (n) => { const r = n.getBoundingClientRect(); return r.width < 8 || r.height < 8; };
-    return getComputedStyle(el).opacity === "0" || tiny(el) || tiny(el.parentElement);
+    return getComputedStyle(el).opacity === "0" || tiny(el) || (!!el.parentElement && tiny(el.parentElement)); // none at the top of a shadow root
   }
 
   // The element a code editor takes the keyboard with, given it or a part of the editor.
