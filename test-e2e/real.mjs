@@ -51,7 +51,10 @@ async function J(name, args) {
     if (USER_ACTIVITY.test(e.message)) userActive = true; // even if the caller swallows it
     throw e;
   } finally {
-    if (real) lastOwnAt = Date.now();
+    if (real) {
+      await sleep(150); // a busy desktop notes our last event late
+      lastOwnAt = Date.now();
+    }
   }
 }
 

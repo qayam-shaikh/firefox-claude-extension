@@ -21,6 +21,8 @@ const QUIET_WAIT_MS = 3000;
 const QUIET_POLL_MS = 100;
 const GAP_MS = 50;           // minimum time since our own event before reading the idle time
 const SLACK_MS = 30;
+const LATE_MS = 250;        // a busy desktop notes our own events at most this late
+const AGAIN_MS = 100;       // long enough for a key to come up again
 const IDLE_TIMEOUT_MS = 2000;
 const ANIM_STEPS = 8;
 const ANIM_STEP_MS = 18;
@@ -94,7 +96,8 @@ export function untypable(text) {
 // ---- user activity ----
 
 /**
- * Was there input newer than `since`, so not ours? `reading` = {ms idle, at: when it was read}.
+ * Was there input newer than `since`, so not ours? `reading` = {ms idle, at: when it was read}
+ * (and from, to: when reading it began and ended).
  * No reading counts as yes; callers that can live without the check must test for null first.
  */
 export function userTouched(reading, since) {
@@ -211,11 +214,12 @@ export function createRealInput({ call, log = () => {}, idle = idleSource() }) {
   }
 
   async function readIdle() {
-    const before = Date.now();
+    const from = Date.now();
     const ms = await idle();
+    const to = Date.now();
     if (typeof ms === 'number') {
       idleWorked = true;
-      return { ms, at: (before + Date.now()) / 2 };
+      return { ms, from, to, at: (from + to) / 2 };
     }
     // It worked before, so this is a failure, not a desktop without it: don't carry on blind.
     if (idleWorked) throw new Error("Couldn't check whether you're using the computer, so I stopped.");
@@ -239,8 +243,19 @@ export function createRealInput({ call, log = () => {}, idle = idleSource() }) {
   async function guard() {
     const wait = lastInjectAt + GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
-    const r = await readIdle();
-    if (r && userTouched(r, Math.max(lastInjectAt, clearedAt))) throw new Error(TOOK_OVER);
+    const first = await readIdle();
+    if (!first || !userTouched(first, Math.max(lastInjectAt, clearedAt))) return;
+    // Our own event looks just the same when a busy desktop notes it late. But a hand on the
+    // mouse or keyboard goes on for a moment: when in doubt, look again if there was more.
+    if (!userTouched(first, lastInjectAt + LATE_MS)) {
+      await sleep(AGAIN_MS);
+      const again = await readIdle();
+      if (again.ms >= again.from - first.to) {
+        log(`own input was noted ${Math.round(first.at - first.ms - lastInjectAt)} ms late`);
+        return;
+      }
+    }
+    throw new Error(TOOK_OVER);
   }
 
   // Check before every move, not once per step of the calibration: our own next event resets

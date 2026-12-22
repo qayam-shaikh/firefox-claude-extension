@@ -272,18 +272,21 @@ test('user active mid-typing: typing stops', async (t) => {
   assert.equal(of('key').length, 0);
 });
 
-test('our own events do not count as user activity', async (t) => {
-  // An idle monitor that only ever sees the helper's events: idle = time since the latest one.
-  const script = `const fs = require('fs');
-    let last = 0;
-    try { last = JSON.parse(fs.readFileSync(process.env.FAKE_HELPER_LOG, 'utf8').trim().split('\\n').pop()).t; } catch {}
-    console.log(Date.now() - last);`;
-  const { run } = await setup(t, {}, { FIREFOX_CLAUDE_IDLE_CMD: JSON.stringify([process.execPath, '-e', script]) });
-  for (const [name, args] of [['type', { ref: 'e1', text: 'ab' }], ['drag', { from: { x: 100, y: 100 }, to: { x: 800, y: 500 } }], ['key', { combo: 'Escape' }]]) {
-    const r = await run(name, args);
-    assert.equal(r.error, false, r.text);
-  }
-});
+// An idle monitor that only ever sees the helper's events, each `late` ms after it happened.
+const ownEventsOnly = (late) => JSON.stringify([process.execPath, '-e', `const fs = require('fs');
+  let noted = [0];
+  try { noted = fs.readFileSync(process.env.FAKE_HELPER_LOG, 'utf8').trim().split('\\n').map((l) => JSON.parse(l).t + ${late}); } catch {}
+  console.log(Date.now() - Math.max(0, ...noted.filter((t) => t <= Date.now())));`]);
+
+for (const [name, late] of [['', 0], [', also when a busy desktop notes them late', 45]]) {
+  test(`our own events do not count as user activity${name}`, async (t) => {
+    const { run } = await setup(t, {}, { FIREFOX_CLAUDE_IDLE_CMD: ownEventsOnly(late) });
+    for (const [tool, args] of [['type', { ref: 'e1', text: 'ab' }], ['drag', { from: { x: 100, y: 100 }, to: { x: 800, y: 500 } }], ['key', { combo: 'Escape' }]]) {
+      const r = await run(tool, args);
+      assert.equal(r.error, false, r.text);
+    }
+  });
+}
 
 test('idle monitor unavailable: the guard is skipped', async (t) => {
   const { run, of } = await setup(t, {}, { FIREFOX_CLAUDE_IDLE_CMD: '["/nonexistent/idle"]' });
