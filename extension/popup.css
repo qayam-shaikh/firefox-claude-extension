@@ -1,6 +1,6 @@
 :root { color-scheme: light dark; }
-body { font: 14px system-ui, sans-serif; width: 290px; margin: 0; padding: 10px; background: Canvas; color: CanvasText; }
-header { display: flex; gap: 6px; align-items: center; font-weight: 600; margin-bottom: 8px; }
+body { font: 14px system-ui, sans-serif; width: 290px; margin: 0; padding: 10px; background: light-dark(#faf9f5, #1f1e1d); color: light-dark(#1f1e1d, #f5f0e8); }
+header { display: flex; gap: 6px; align-items: center; font-weight: 600; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 2px solid #d97757; }
 header small { font-weight: normal; opacity: 0.6; }
 #status { font-weight: bold; margin-bottom: 8px; }
 .on { color: light-dark(#1a7f37, #6fdd8b); }
