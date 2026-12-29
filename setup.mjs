@@ -11,7 +11,7 @@ const NEEDED = 20;
 const WINDOWS = process.platform === 'win32';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(ROOT, 'server', 'index.js');
-const MANIFEST = path.join(ROOT, 'extension', 'manifest.json');
+const STORE = 'https://addons.mozilla.org/firefox/addon/claude-extension-for-firefox/';
 const USAGE = 'Usage: node setup.mjs [--name <name>] [--remove]';
 
 const say = (line = '') => console.log(line);
@@ -146,8 +146,7 @@ function remove(given) {
       say(`Claude Code: removed "${name}".`);
     }
   }
-  say('To remove the extension: open about:addons in Firefox and remove "Unofficial Claude Extension for Firefox".');
-  say('A temporary add-on also goes away when you close Firefox.');
+  say('To remove the extension: open about:addons in Firefox and remove "Foxhelm: Claude Bridge for Firefox".');
 }
 
 function install(given) {
@@ -173,11 +172,10 @@ function install(given) {
 
   say();
   say('Now you:');
-  say('1. In Firefox, type this in the address bar: about:debugging#/runtime/this-firefox');
-  say(`2. Click "Load Temporary Add-on" and pick: ${MANIFEST}`);
-  say('   (It stays until Firefox closes.)');
-  say(`3. Restart ${claude ? 'Claude Code' : 'your app'}.`);
-  say('4. Try: "Open wikipedia.org in Firefox and tell me today\'s featured article"');
+  say(`1. In Firefox, open ${STORE} and click "Add to Firefox".`);
+  say('   (Already added? Skip this.)');
+  say(`2. Restart ${claude ? 'Claude Code' : 'your app'}.`);
+  say('3. Try: "Open wikipedia.org in Firefox and tell me today\'s featured article"');
 }
 
 try {

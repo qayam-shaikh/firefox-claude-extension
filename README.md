@@ -1,10 +1,12 @@
-# Claude Extension for Firefox
+<img src="extension/icons/icon.svg" alt="" width="64" height="64">
+
+# Foxhelm: Claude Bridge for Firefox
 
 **Let Claude use your Firefox.** Claude opens pages, reads them, clicks, types, fills in forms and takes screenshots, in the Firefox you already use and on the sites where you are logged in.
 
 Anthropic's own extension, Claude in Chrome, needs Chrome or another Chromium browser. This one does the same kind of work in Firefox. It is a free, open source Firefox extension plus a small MCP server that connects it to Claude Code.
 
-*Unofficial. Not made or endorsed by Anthropic or Mozilla.*
+*Unofficial. Not affiliated with Anthropic or Mozilla.*
 
 ![The extension fills in a sign-up form in Firefox: name, e-mail, people, lunch, then a click on Sign up](docs/demo.gif)
 
@@ -14,19 +16,15 @@ Anthropic's own extension, Claude in Chrome, needs Chrome or another Chromium br
 
 You need [Firefox](https://www.firefox.com) 142 or newer, [Node.js](https://nodejs.org) 20 or newer, and [Claude Code](https://code.claude.com/docs/en/quickstart).
 
-**1. Connect Claude Code.** Paste this into a terminal:
+**1. Add the extension.** Open [Foxhelm on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/claude-extension-for-firefox/) in Firefox and click **Add to Firefox**.
+
+**2. Connect Claude Code.** Paste this into a terminal:
 
 ```
 git clone https://github.com/qayam-shaikh/firefox-claude-extension
 cd firefox-claude-extension
 node setup.mjs
 ```
-
-**2. Add the extension to Firefox.**
-
-1. Type `about:debugging#/runtime/this-firefox` in the address bar and press Enter.
-2. Click **Load Temporary Add-on**.
-3. Open the folder `firefox-claude-extension`, then `extension`, and pick `manifest.json`.
 
 **3. Restart Claude Code and try it:**
 
@@ -36,11 +34,9 @@ Open wikipedia.org in Firefox and tell me today's featured article
 
 A small window asks if Claude may use the site. Click **Always allow**. That's it.
 
-Firefox removes the extension when you close it, so step 2 is needed again after that. You can also [make it permanent](docs/GUIDE.md#make-it-permanent).
-
 ### Or let Claude set it up
 
-Paste this into Claude Code. It does step 1 and tells you what to click:
+Paste this into Claude Code. It does step 2 and tells you what to click:
 
 ```
 Set up https://github.com/qayam-shaikh/firefox-claude-extension for me. Follow its AGENTS.md.
@@ -79,7 +75,7 @@ Read [Safety](docs/GUIDE.md#safety) before you use it on important sites.
 
 ## Claude in Chrome or this extension?
 
-| | Claude in Chrome | This extension |
+| | Claude in Chrome | Foxhelm |
 |---|---|---|
 | Browser | Chrome, Edge and other Chromium browsers | Firefox |
 | Made by | Anthropic | Independent, unofficial |
@@ -109,7 +105,7 @@ Not tested. It needs a browser built on Firefox 142 or newer. Please [tell us](h
 
 ### How do I update or remove it?
 
-To update, run this in the project folder, then reload the extension and restart Claude Code:
+Firefox updates the extension by itself. To update the server, run this in the project folder and restart Claude Code:
 
 ```
 git pull

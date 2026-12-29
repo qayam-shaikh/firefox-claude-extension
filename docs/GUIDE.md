@@ -1,10 +1,11 @@
 # Guide
 
+For Foxhelm: Claude Bridge for Firefox. Unofficial. Not affiliated with Anthropic or Mozilla.
+
 Setting it up is on the [front page](../README.md). This page has everything else. "The project folder" is the folder you got with `git clone`.
 
 - [Everyday use](#everyday-use)
 - [All tools](#all-tools)
-- [Make it permanent](#make-it-permanent)
 - [Update](#update)
 - [Extra 1: real mouse and keyboard](#extra-1-real-mouse-and-keyboard)
 - [Extra 2: trusted input](#extra-2-trusted-input)
@@ -105,31 +106,17 @@ All names start with `firefox_`.
 | | `firefox_real_type` | Types on your real keyboard |
 | | `firefox_real_key` | Presses a key combination, like `ctrl+t` |
 
-## Make it permanent
-
-Firefox removes a temporary extension when it closes. A signed one stays. Signing is free and Mozilla does it automatically.
-
-1. Get a key and a secret at https://addons.mozilla.org/developers/addon/api/key/ (it asks you to make a free account).
-2. In the project folder, run this and paste both when it asks. On Windows, use Git Bash.
-   ```
-   scripts/sign.sh
-   ```
-3. Type `about:debugging#/runtime/this-firefox` in Firefox's address bar. If the extension is listed there as temporary, click **Remove**. Two copies cut each other's connection.
-4. Type `about:addons`, click the gear, then **Install Add-on From File**.
-5. Pick `web-ext-artifacts/firefox-claude-extension.xpi`.
-
-Mozilla signs each version once. To sign again, first raise `version` in `extension/manifest.json`. Your copy has an ID of its own, kept in the file `.extension-id`. Keep that file, so that an update replaces the old copy.
-
 ## Update
+
+Firefox updates the extension from [its page on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/claude-extension-for-firefox/) by itself. For the server:
 
 1. In the project folder:
    ```
    git pull
    node setup.mjs
    ```
-2. Reload the extension: `about:debugging#/runtime/this-firefox` → **Reload**. A permanent one needs signing and installing again.
-3. Restart Claude Code.
-4. Reload web pages that were already open.
+2. Restart Claude Code.
+3. After an extension update, reload web pages that were already open.
 
 ## Extra 1: real mouse and keyboard
 
@@ -275,14 +262,14 @@ This makes Claude's normal clicks and typing look real to websites. Your mouse d
 |---|---|
 | Icon says **Disconnected** | 1. Open Claude Code. 2. Run `claude mcp list` and check `firefox` is there. 3. Check the port is the same (47823). |
 | Icon says **Stopped** | Click **Let Claude connect again**. |
-| "Firefox extension not connected" | Open Firefox. Click the extension's icon. If it says **Stopped**, click **Let Claude connect again**. If not, load the extension again. |
+| "Firefox extension not connected" | Open Firefox. Click the extension's icon. If it says **Stopped**, click **Let Claude connect again**. If not, [add it from the store](https://addons.mozilla.org/firefox/addon/claude-extension-for-firefox/), or turn it on in `about:addons`. |
 | "Extension connection replaced" again and again | Two copies of the extension are running, or two Firefoxes. Remove or close one. |
 | "In use by another Claude session" | Close the other Claude Code session. This one takes over within 5 seconds. |
 | "Waiting for the user to allow" | Answer the "Allow Claude?" window. Ask Claude to try again. |
 | "The user didn't allow" this site | Wait 10 minutes, or restart Firefox. |
 | "This tab isn't shared with Claude" | Drag the tab into the Claude group, or turn off the "Only" switch. |
 | "Claude can't use this page", "This is a blank page" or "Cannot control this page" | Go to a normal web page. |
-| "Permission check isn't loaded" | Reload the extension. Restart Claude Code. |
+| "Permission check isn't loaded" | Turn the extension off and on in `about:addons`. Restart Claude Code. |
 | Claude cannot find an item | Ask it to take a new snapshot. |
 | A click, key or typing does nothing | Ask Claude why, and to check for pop-ups. Or use an extra. |
 | "Firefox isn't visible under the cursor" | Bring the Firefox window to the front. |

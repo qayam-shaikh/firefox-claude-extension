@@ -10,10 +10,9 @@ import { createRealInput } from './realinput.js';
 const PORT = Number(process.env.FIREFOX_CLAUDE_PORT) || 47823;
 const CALL_TIMEOUT_MS = 30000;
 const PING_MS = 20000;
-const MANIFEST = fileURLToPath(new URL('../extension/manifest.json', import.meta.url));
-const NOT_CONNECTED = 'Firefox extension not connected. Ask the user to open Firefox and click the extension\'s icon. '
-  + 'If it says Stopped: "Let Claude connect again". No icon: a temporary extension is gone when Firefox closes. Load it again: '
-  + `about:debugging#/runtime/this-firefox, "Load Temporary Add-on", then pick ${MANIFEST}`;
+const NOT_CONNECTED = 'Firefox extension not connected. Ask the user to open Firefox and click the extension\'s icon (Foxhelm). '
+  + 'If it says Stopped: "Let Claude connect again". No icon: it is not installed or is turned off. Install it: open '
+  + 'https://addons.mozilla.org/firefox/addon/claude-extension-for-firefox/ in Firefox and click "Add to Firefox".';
 const IN_USE = `Firefox bridge is in use by another Claude session (port ${PORT}).`;
 
 const log = (...a) => console.error('[firefox-claude]', ...a);
@@ -88,7 +87,7 @@ function call(method, params = {}) {
   });
 }
 
-const mcp = new McpServer({ name: 'firefox', version: '0.4.0' });
+const mcp = new McpServer({ name: 'firefox', version: '0.4.1' });
 await loadTools({
   dir: fileURLToPath(new URL('./tools', import.meta.url)),
   mcp, call, log,

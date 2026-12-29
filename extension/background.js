@@ -58,7 +58,7 @@ async function onMessage(sock, raw) {
   if (msg.type !== "call") return;
   let reply;
   try {
-    if (!siteGateReady) throw new Error("The extension's permission check isn't loaded, so nothing is allowed. Try again in a moment. If it keeps failing, the user should reload the extension in about:debugging.");
+    if (!siteGateReady) throw new Error("The extension's permission check isn't loaded, so nothing is allowed. Try again in a moment. If it keeps failing, the user should turn the extension off and on in about:addons.");
     const fn = methods[msg.method];
     if (!fn) throw new Error("Unknown method '" + msg.method + "'");
     const params = msg.params || {};

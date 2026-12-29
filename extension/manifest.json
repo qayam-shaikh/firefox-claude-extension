@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "Unofficial Claude Extension for Firefox",
-  "version": "0.4.0",
-  "description": "Lets Claude use your Firefox: open pages, read, click, type, fill in forms and take screenshots. Needs Claude Code or another MCP app, and a small program on your computer.",
+  "name": "Foxhelm: Claude Bridge for Firefox",
+  "version": "0.4.1",
+  "description": "Claude extension for Firefox: Claude reads pages, clicks and fills in forms. Needs an MCP app and a small local program. Unofficial. Not affiliated with Anthropic or Mozilla.",
   "homepage_url": "https://github.com/qayam-shaikh/firefox-claude-extension",
   "browser_specific_settings": {
     "gecko": { "id": "firefox-claude-extension@qayam-shaikh.github.io", "strict_min_version": "142.0", "data_collection_permissions": { "required": ["websiteContent", "browsingActivity"] } }
@@ -30,9 +30,9 @@
     { "matches": ["<all_urls>"], "js": ["features/page-hooks.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true }
   ],
   "browser_action": {
-    "default_title": "Claude Extension (unofficial)",
+    "default_title": "Foxhelm (unofficial)",
     "default_popup": "popup.html",
-    "default_icon": "icons/icon.svg"
+    "default_icon": { "16": "icons/icon.svg", "32": "icons/icon.svg" }
   },
-  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" }
+  "icons": { "16": "icons/icon.svg", "32": "icons/icon.svg", "48": "icons/icon.svg", "96": "icons/icon.svg", "128": "icons/icon.svg" }
 }

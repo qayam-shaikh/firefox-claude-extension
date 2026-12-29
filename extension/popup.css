@@ -1,5 +1,7 @@
 :root { color-scheme: light dark; }
 body { font: 14px system-ui, sans-serif; width: 290px; margin: 0; padding: 10px; background: Canvas; color: CanvasText; }
+header { display: flex; gap: 6px; align-items: center; font-weight: 600; margin-bottom: 8px; }
+header small { font-weight: normal; opacity: 0.6; }
 #status { font-weight: bold; margin-bottom: 8px; }
 .on { color: light-dark(#1a7f37, #6fdd8b); }
 .off { color: light-dark(#c62828, #ff8a80); }

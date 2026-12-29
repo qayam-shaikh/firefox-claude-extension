@@ -23,7 +23,15 @@ Details: [PROTOCOL.md](../PROTOCOL.md).
 | `extension/config.js` | Default settings |
 | `scripts/` | Real mouse and trusted input, signing (`sign.sh`), packaging (`build.sh` makes an unsigned one) |
 | `scripts/amo-listing.json` | Texts for the page on addons.mozilla.org |
+| `scripts/store-icon-128.png` | Icon for that page, made from `extension/icons/icon.svg` |
 | `test-e2e/` | Tests in a real Firefox |
+
+## Run your changed extension
+
+Users install it from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/claude-extension-for-firefox/). Keep only one copy on at a time: two cut each other's connection, so turn the store copy off in `about:addons` first.
+
+- **Short test:** `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → pick `extension/manifest.json`. It stays until Firefox closes.
+- **Your own signed copy,** which stays: get a key at https://addons.mozilla.org/developers/addon/api/key/, run `scripts/sign.sh` (Git Bash on Windows), then `about:addons` → gear → **Install Add-on From File** → `web-ext-artifacts/firefox-claude-extension.xpi`. Mozilla signs each version once. The copy has an ID of its own, kept in `.extension-id`.
 
 ## Add a feature
 
@@ -46,4 +54,4 @@ Details: [PROTOCOL.md](../PROTOCOL.md).
 
 1. Raise `version` in `extension/manifest.json` and `server/package.json`.
 2. Run all tests.
-3. Push. `scripts/sign.sh listed` sends the extension to addons.mozilla.org (owner only).
+3. Push. `scripts/sign.sh listed` sends the extension to addons.mozilla.org (owner only). Then check the name, summary and icon on its page: upload `scripts/store-icon-128.png` there if the icon did not change.

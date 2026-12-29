@@ -51,5 +51,5 @@ fixed=web-ext-artifacts/firefox-claude-extension.xpi
 xpi=$(ls -t web-ext-artifacts/*.xpi | grep -vxF "$fixed" | head -1)
 cp "$xpi" "$fixed"
 echo "Signed XPI: $PWD/$fixed"
-echo "Remove the temporary extension in about:debugging, then install this file:"
+echo "Turn off or remove any other copy of the extension, then install this file:"
 echo "about:addons -> gear icon -> Install Add-on From File."

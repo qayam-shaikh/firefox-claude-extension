@@ -88,8 +88,7 @@ test('first run installs the packages, registers the server and says what is lef
   assert.deepEqual(s.calls('npm').map((c) => [c.args, c.cwd]), [[['ci', '--omit=dev'], path.join(s.here.root, 'server')]]);
   assert.deepEqual(s.calls('claude').map((c) => c.args),
     [['mcp', 'add', '--scope', 'user', 'firefox', '--', 'node', s.here.index]]);
-  assert.match(r.stdout, /about:debugging#\/runtime\/this-firefox/);
-  assert.ok(r.stdout.includes(path.join(s.here.root, 'extension', 'manifest.json')));
+  assert.match(r.stdout, /addons\.mozilla\.org\/firefox\/addon\/claude-extension-for-firefox\/ and click "Add to Firefox"/);
 });
 
 test('a second run changes nothing', (t) => {
